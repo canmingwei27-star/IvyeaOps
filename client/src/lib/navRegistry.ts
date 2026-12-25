@@ -189,19 +189,8 @@ export const BOARDS: BoardEntry[] = [
     group: "tools", legacySection: "知识",
     pathLabel: "~/知识库", admin: true, key: "brain", ready: true,
   },
-  {
-    to: "/terminal", icon: "terminal", label: "服务器终端", desc: "在网页里用命令行", group: "tools", legacySection: "系统",
-    pathLabel: "~/服务器终端", admin: true, key: "terminal", persistent: true, ready: true,
-  },
-  {
-    to: "/servmon", icon: "monitor", label: "服务器监控", desc: "进程、内存、用量", group: "tools", legacySection: "系统",
-    pathLabel: "~/服务器监控", admin: true, key: "servmon", ready: true,
-  },
-  {
-    to: "/agents", icon: "agents", label: "外部智能体", desc: "Claude Code、Codex 等", group: "tools", legacySection: "系统",
-    pathLabel: "~/外部智能体", admin: true, key: "agents",
-    persistent: true, fullPage: true, ready: true,
-  },
+  // 「系统」分组（服务器终端 / 服务器监控 / 外部智能体）已从导航移除。
+  // 对应页面组件与路由暂时保留，方便后续需要时恢复。
 
 
   // ── 管理（旧壳第四段）─────────────────────────────────────────────────────
