@@ -81,7 +81,7 @@ def test_coverage_of_workbench_functions(app):
                   "desk.add_node", "desk.decide", "listing.publish_confirm", "listing.publish_reconcile",
                   "lingxing.launch_submit", "lingxing.launch_reconcile", "lingxing.rule_config", "lingxing.ad_reconcile",
                   "data_sources.member_grant", "data_sources.member_query",
-                  "data_sources.web_window", "data_sources.web_receipt", "data_sources.member_login",
+                  "data_sources.member_login",
                   "data_sources.member_cap", "data_sources.web_refresh", "data_sources.local_import",
                   "data_sources.local_review", "data_sources.local_task_update", "data_sources.local_sync",
                   "data_sources.member_h10", "digital.schedule"}

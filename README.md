@@ -17,6 +17,7 @@
 - **经营分析**：销售、流量、广告、利润按天存在本机，任意时间段对比上一期，按 ASIN / 店铺下钻，可导出。
 - **广告**：经领星官方 MCP 接入已映射的工具，提供多店铺广告看板、优化引擎和搜索词巡检。改竞价、加否词沿用现有审批流程。
 - **赛狐 ERP**：在系统配置的自定义数据源中选择赛狐预设，填写 MCP 密钥后可读取工具清单。领星和赛狐配置见 [ERP MCP 接入](docs/ERP-MCP.md)。
+- **[本机数据仓](docs/DATA-GATEWAY.md)**　按 ASIN、关键词或店铺查单条，先复用已有记录，缺数据时按授权查询选定来源。在「我的账号」选择卖家精灵、Helium 10 或领星 ERP 登录并授权。
 - **[数字员工](docs/DIGITAL-EMPLOYEES.md)**　四位员工已内置。在「Bot 中控台 → 数字员工」点「对话」或示例问题，也可以发起团队讨论、分派工作单和跟进新品上市。
 - **Listing**：一张白底图锁定产品真值，整套主图 / A+ 一次直出，逐张质检、人工复核后交付；一键翻译成多站点语言。
 - **数据私有**：装在自己的电脑或服务器上，不经过任何第三方 SaaS。
@@ -71,6 +72,8 @@
 
 ## 功能一览
 
+领星店铺和经营分析通过领星 MCP 接入。在「我的店铺 → 领星工具」配置连接。
+
 | 板块 | 能做什么 |
 |---|---|
 | **任务台** | 用一句话交代任务：广告巡检、竞品分析、出图、写周报……AI 自己调工具做完，产物可下载 |
@@ -78,6 +81,7 @@
 | **收件箱 / 待审批** | 待确认的操作、工单、买家来信、数据源故障、ASIN 异动集中到一处；写操作先停下来等你确认 |
 | **能力市场** | 技能、MCP 数据源、外部智能体统一管理；一句话生成新技能 |
 | **经营分析** | 销售、流量、广告、利润的总览与明细，对比上一期，导出 CSV |
+| **市场看板** | 大盘、关键词、竞品监控、自有 ASIN（Sorftime） |
 | **我的店铺** | 广告看板与优化建议、利润、库存与补货、促销日历、工单（领星） |
 | **Listing 工作台** | 采集 → 文案（标题 / 五点 / 描述）→ 整套主图与 A+ → 交付 |
 | **一键图片翻译** | 一套图批量翻译成多站点语言，产品、版式、配色不变 |
@@ -94,16 +98,16 @@
 在飞牛开启 Docker 后，从 SSH 进入用于保存项目的共享目录。将下方 `nas.local` 换成浏览器实际访问的 NAS 主机名或 IP，然后执行：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/web1/main/scripts/install-fnos.sh | sh -s -- http://nas.local:3081
+curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/IvyeaOps/main/scripts/install-fnos.sh | sh -s -- http://nas.local:3081
 ```
 
-首次安装会构建镜像并生成管理员密码。安装完成后，从同一地址打开 web1。默认界面是分组侧栏和业务入口首页，可在账户菜单切换到任务台布局。
+首次安装会构建镜像并生成管理员密码。安装完成后，从同一地址打开 IvyeaOps。默认界面是分组侧栏和业务入口首页，可在账户菜单切换到任务台布局。
 
-已有 Docker 部署在原项目目录更新代码，保留 `.env` 和原 Compose 项目名，再运行 `docker compose up -d --build --wait`。已有显式设置 `PORT` 的部署继续使用原端口。原来依赖 `8080` 默认值的部署，如需保留地址，升级前在 `.env` 写入 `PORT=8080`。若浏览器地址有变化，将 `IVYEA_OPS_ALLOWED_ORIGINS` 同步为实际地址。工作台和智能体分别使用 `ivyea-ops-data` 与 `ivyea-agent-data` 卷。更新助手上线后，可在左侧「系统更新」检查和安装新版，或开启自动安装。助手每 5 分钟检查已发布的镜像，更新前备份工作台与智能体数据，健康检查失败时恢复旧容器。
+已有 Docker 部署在原项目目录更新代码，保留 `.env` 和原 Compose 项目名，再运行 `docker compose up -d --build --wait`。已有显式设置 `PORT` 的部署继续使用原端口。原来依赖 `8080` 默认值的部署，如需保留地址，升级前在 `.env` 写入 `PORT=8080`。若浏览器地址有变化，将 `IVYEA_OPS_ALLOWED_ORIGINS` 同步为实际地址。工作台和智能体分别使用 `ivyea-ops-data` 与 `ivyea-agent-data` 卷。网站更新通过重新构建镜像完成。
 
 在飞牛图形界面导入时选仓库的 `docker-compose.yml`，先创建同目录 `.env`，设置 `ADMIN_PASSWORD`、随机 `IVYEA_OPS_SECRET` 和浏览器使用的 `IVYEA_OPS_ALLOWED_ORIGINS`。可用 `PORT=3081` 指定宿主端口。
 
-新设备首次安装、自动更新和数据迁移见[飞牛部署手册](docs/INSTALL.md)，常见问题见[排障手册](docs/TROUBLESHOOTING.md)。
+详细安装、更新和迁移见[飞牛部署手册](docs/INSTALL.md)，常见问题见[排障手册](docs/TROUBLESHOOTING.md)。
 
 ---
 
@@ -123,7 +127,7 @@ curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/web1/main/scripts
 
 后端 FastAPI（Python），前端 React + Vite（TypeScript），后端直接托管前端构建产物。
 前后端按板块拆分，路由、服务、页面一一对应，新增一个板块就是加一组这三样再挂到导航上。
-改动前按[开发手册](docs/DEVELOPMENT.md)定位功能模块、代码入口和验证范围。目录分组见[功能模块目录](docs/FEATURE-MODULES.md)，开发约定见 [AGENTS.md](AGENTS.md) 和[贡献指南](CONTRIBUTING.md)。
+功能分组和前后端代码入口见[功能模块目录](docs/FEATURE-MODULES.md)。目录结构与开发约定见 [`AGENTS.md`](AGENTS.md) 和 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
 
 ---
 

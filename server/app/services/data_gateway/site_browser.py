@@ -20,7 +20,6 @@ from . import web_query
 LOGIN = {
     "web:sellersprite": "https://www.sellersprite.com/cn/w/user/login",
     "web:helium10": "https://members.helium10.com/user/signin",
-    "web:lingxing": "https://erp.lingxing.com/",
 }
 # 只跟随站内正常工具链接。登录后的菜单优先于固定入口，绝不接受客户端提供的网址。
 TOOLS = {

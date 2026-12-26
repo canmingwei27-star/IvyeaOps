@@ -11,11 +11,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.errors import ServiceError
 from app.services import warehouse
-from . import member, performance, products, routing, service, shop_reports, sprite_research, state
-from .web_query import ReadUnavailable
+from . import member, routing, service, sprite_research, state
 
 logger = logging.getLogger(__name__)
-SOURCES = (member.SPRITE, routing.LX)
+SOURCES = (member.SPRITE,)
 
 
 def next_due(now, clock, zone):
@@ -34,8 +33,6 @@ def next_due(now, clock, zone):
 
 
 def _scope(scope, site):
-    if (scope in ("listing", performance.SCOPE, *shop_reports.SYNC_KINDS)) and not site:
-        return routing.LX
     if scope in {"market", "competitor", "own", "keyword"} and site in member.SITES:
         return member.SPRITE
     raise ServiceError(422, "请核对刷新范围和站点")
@@ -74,26 +71,7 @@ def get(scope, site):
 def change(scope, site, revision, action, clock="08:00", zone="UTC", query=""):
     source = _scope(scope, site)
     now = time.time()
-    dates = []
-    if scope == performance.SCOPE and action in ("run","ensure"):
-        shop_reports.check_grant(revision)
-        dates = performance.missing(revision,query,action=="run")
-        if not dates:
-            return get(scope,site)
-    elif action == "ensure":
-        # 仅限店铺页面明确选用的本机账号。只读本地快照，实际读取交给串行任务。
-        if source != routing.LX:
-            raise ServiceError(422, "只支持按需补齐领星店铺数据")
-        shop_reports.check_grant(revision)
-        if scope == "listing":
-            stamps = [datetime.fromisoformat(r["fetched_at"]).timestamp() for r in products.snapshot()["rows"]]
-            fresh = bool(stamps and max(stamps) + 86400 > now)
-        else:
-            snap = shop_reports.snapshot(revision, scope)
-            fresh = bool(snap["fetched"] and not snap.get("stale"))
-        if fresh:
-            return get(scope, site)
-    if action in ("enable", "run", "ensure") and not warehouse.enabled():
+    if action in ("enable", "run") and not warehouse.enabled():
         raise ServiceError(409, "请先开启本机数据仓")
     with state.db(True) as c:
         cfg = _grant(c, source)
@@ -112,23 +90,7 @@ def change(scope, site, revision, action, clock="08:00", zone="UTC", query=""):
                 c.execute("INSERT OR REPLACE INTO web_market(site,rev,query) VALUES(?,?,?)", (site, revision, query))
         c.execute("INSERT OR IGNORE INTO web_refresh(scope,site,source,rev,clock,zone) VALUES(?,?,?,?,?,?)",
                   (*key, source, revision, "08:00", ""))
-        if scope == performance.SCOPE:
-            if action=="stop":
-                c.execute("DELETE FROM web_bi_days WHERE rev=?", (revision,))
-            elif dates:
-                prior = c.execute("SELECT status FROM web_refresh WHERE scope=? AND site=?",key).fetchone()[0]
-                if prior in ("partial","failed"):
-                    c.execute("DELETE FROM web_bi_days WHERE rev=?", (revision,))
-                if prior!="stopped" or action=="run":
-                    performance.queue(c,revision,dates)
-        if action == "ensure":
-            # 并发打开多个共用结算页只排一次。主动停止后需手动恢复。
-            c.execute("""UPDATE web_refresh SET status='queued',updated=?,detail='',total=0,done=0,failed=0
-                WHERE scope=? AND site=? AND rev=? AND status NOT IN ('running','queued','stopped')
-                AND (status='idle' OR (status='done' AND updated<?)
-                     OR (status IN ('failed','partial') AND updated<?))""",
-                      (now, *key, revision, now, now - 300))
-        elif action == "run":
+        if action == "run":
             count = c.execute("""UPDATE web_refresh SET status='queued',updated=?,detail='',total=0,done=0,failed=0
                 WHERE scope=? AND site=? AND status NOT IN ('running','queued')""", (now, *key)).rowcount
             if not count:
@@ -160,10 +122,6 @@ def _claim(source, now):
             return
         job = dict(row)
         job["run"] = secrets.token_hex(10)
-        if job["scope"]==performance.SCOPE:
-            if job["status"] in ("partial", "failed"):
-                c.execute("DELETE FROM web_bi_days WHERE rev=?", (job["rev"],))
-            performance.batch(c,job,now)
         due = job["due"]
         if job["enabled"] and due <= now:
             due = next_due(now, job["clock"], job["zone"])
@@ -174,12 +132,6 @@ def _claim(source, now):
 
 def _record(job, status, total, done, failed, detail):
     with state.db(True) as c:
-        if job["scope"]==performance.SCOPE and status=="done":
-            if not c.execute("SELECT 1 FROM web_refresh WHERE run=? AND status='running'",(job["run"],)).fetchone():
-                return 0
-            c.execute("DELETE FROM web_bi_days WHERE rev=? AND day BETWEEN ? AND ?", (job["rev"],*job["dates"]))
-            if c.execute("SELECT 1 FROM web_bi_days WHERE rev=?", (job["rev"],)).fetchone():
-                status="queued"
         return c.execute("""UPDATE web_refresh SET status=?,updated=?,total=?,done=?,failed=?,detail=?
             WHERE run=? AND status='running'""", (status, time.time(), total, done, failed, detail[:160], job["run"])).rowcount
 
@@ -187,8 +139,6 @@ def _record(job, status, total, done, failed, detail):
 def targets(job):
     from app.services.watchlist import asins, keywords
 
-    if job["scope"] in ("listing", performance.SCOPE, *shop_reports.SYNC_KINDS):
-        return [None]
     if job["scope"] == "market":
         with state.db() as c:
             row = c.execute("SELECT query FROM web_market WHERE site=? AND rev=?", (job["site"], job["rev"])).fetchone()
@@ -226,28 +176,7 @@ async def run(job):
                 detail = "正在等待同一账号的上一次查询结束" if active else f"将在 {cfg['retry_in']} 秒内继续读取"
                 await asyncio.sleep(2 if active else min(cfg["retry_in"], 4))
             try:
-                if job["scope"] in (performance.SCOPE, *shop_reports.SYNC_KINDS):
-                    def progress(number, pages):
-                        message = f"正在核对第 {number} / {pages} 页"
-                        if job["scope"].startswith(("terms_", "keywords_", "products_", "queries_", "targets_")):
-                            message = f"已核对 {number} / {pages} 家广告店铺"
-                        if job["scope"]==performance.SCOPE:
-                            message = ("准备导出日表","正在下载日表","正在核对日表")[number-1]
-                        if not _record(job, "running", total, done, failed, message):
-                            raise ReadUnavailable(409, "已停止刷新", "stopped")
-
-                    if job["scope"]==performance.SCOPE:
-                        if not job.get("dates"):
-                            raise ServiceError(409,"请重新选择经营分析日期")
-                        data = await performance.sync(job["rev"], job["dates"], progress)
-                        detail = f"已同步 {job['dates'][0]} 至 {job['dates'][1]}，共 {data['imported']} 行"
-                    else:
-                        data = await shop_reports.sync(job["rev"], job["scope"], progress)
-                        detail = f"已核对 {data['pages']} 页，更新 {data['imported']} 行，跳过 {data['skipped']} 行"
-                elif query is None:
-                    data = await products.sync(job["rev"], "warehouse-refresh")
-                    detail = f"已更新 {data['imported']} 条商品，跳过 {data['skipped']} 条"
-                elif job["scope"] == "market":
+                if job["scope"] == "market":
                     from app.services.selection.source_warehouse import WarehouseSelection
                     reader = WarehouseSelection()
                     if reader.grant["rev"] != job["rev"]:

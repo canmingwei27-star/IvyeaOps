@@ -1,6 +1,6 @@
 """经营分析（BI）。挂 require_admin：和 /api/cockpit、/api/store 一样是自家店铺经营数据。
 
-经营报表只读所选来源的本地快照。网页日表的补齐与刷新由工作台任务处理。
+经营报表读取领星 MCP 同步后的快照。
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from pydantic import BaseModel
 
 from app.core import hub_settings as _hs
 from app.core.security import require_admin
-from app.services.data_gateway import performance
 from app.services.bi import query as _q
 from app.services.bi import sync as _sync
 
@@ -39,9 +38,7 @@ def _sids(raw: Optional[str]) -> Optional[List[int]]:
 
 
 @router.get("/status")
-async def status(source: Literal["api", "web"] = "api", revision: str = "") -> Dict[str, Any]:
-    if source == "web":
-        return await asyncio.to_thread(performance.status, revision)
+async def status(source: Literal["api", "mcp"] = "api", revision: str = "") -> Dict[str, Any]:
     if revision:
         raise HTTPException(422, "请核对经营数据来源")
     # 服务刚重启时连接状态是「未知」：页面会把「领星连不上」误当成「还没开启」。
@@ -79,12 +76,13 @@ def overview(
     end: str = "",
     sids: str = "",
     compare: bool = True,
-    source: Literal["api", "web"] = "api",
+    source: Literal["api", "mcp"] = "api",
     revision: str = "",
 ) -> Dict[str, Any]:
     s, e = _q.parse_range(start, end)
-    with performance.source(source, revision, s, e):
-        return _q.overview(s, e, _sids(sids), compare=compare)
+    if revision:
+        raise HTTPException(422, "请核对经营数据来源")
+    return _q.overview(s, e, _sids(sids), compare=compare)
 
 
 @router.get("/table")
@@ -99,14 +97,15 @@ def table(
     offset: int = 0,
     q: str = "",
     compare: bool = True,
-    source: Literal["api", "web"] = "api",
+    source: Literal["api", "mcp"] = "api",
     revision: str = "",
 ) -> Dict[str, Any]:
     if dim not in _q.DIMS:
         raise HTTPException(400, f"dim 只能是 {', '.join(sorted(_q.DIMS))}")
     s, e = _q.parse_range(start, end)
-    with performance.source(source, revision, s, e):
-        return _q.table(dim, s, e, _sids(sids), sort=sort, desc=desc, limit=limit, offset=offset, q=q, compare=compare)
+    if revision:
+        raise HTTPException(422, "请核对经营数据来源")
+    return _q.table(dim, s, e, _sids(sids), sort=sort, desc=desc, limit=limit, offset=offset, q=q, compare=compare)
 
 
 @router.get("/export")
@@ -118,14 +117,15 @@ def export(
     sort: str = "amount",
     q: str = "",
     compare: bool = True,
-    source: Literal["api", "web"] = "api",
+    source: Literal["api", "mcp"] = "api",
     revision: str = "",
 ) -> Response:
     if dim not in _q.DIMS:
         raise HTTPException(400, f"dim 只能是 {', '.join(sorted(_q.DIMS))}")
     s, e = _q.parse_range(start, end)
-    with performance.source(source, revision, s, e):
-        body = _q.export_csv(dim, s, e, _sids(sids), sort=sort, q=q, compare=compare)
+    if revision:
+        raise HTTPException(422, "请核对经营数据来源")
+    body = _q.export_csv(dim, s, e, _sids(sids), sort=sort, q=q, compare=compare)
     name = f"bi-{dim}-{s}_{e}.csv"
     return Response(
         content=body.encode("utf-8"),

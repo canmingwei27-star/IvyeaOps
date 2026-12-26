@@ -28,7 +28,7 @@ AD_DETAIL_TIMEOUT = 900
 PATH = "/warehouse?tab=connect"
 BUILTIN = "workbench-browser"
 SPRITE = "web:sellersprite"
-ALL = {**LABELS, routing.LX: "领星网页"}
+ALL = LABELS
 
 
 def registered(source):

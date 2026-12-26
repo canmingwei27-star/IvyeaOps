@@ -47,7 +47,7 @@ def register_helium():
 def registry(source="auto"):
     if source == "stored":
         available = registry("auto")
-        for key in [*member.configured(), LX, BRIDGE]:
+        for key in [*member.configured(), BRIDGE]:
             try:
                 available.update(registry(key))
             except ServiceError:

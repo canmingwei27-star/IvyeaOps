@@ -49,13 +49,12 @@ CATALOG = {
     ),
 }
 WEB = {"web:sellersprite", "web:helium10"}
-PRIVATE = {LX, BRIDGE}
+PRIVATE = {BRIDGE}
 SOURCES = {
     "sorftime": {ASIN, KEYWORD, "asin_pipeline", "keyword_pipeline"},
     "sellersprite": {spec.method for spec in CATALOG.values()} - {"home_market_sales_series", SHOP},
     "helium10": {ASIN, KEYWORD},
     **{s: {ASIN, KEYWORD} for s in WEB},
-    LX: {SHOP},
     BRIDGE: {SHOP},
 }
 NAMES = {"sorftime": "Sorftime", "sellersprite": "卖家精灵", "helium10": "Helium 10 MCP"}

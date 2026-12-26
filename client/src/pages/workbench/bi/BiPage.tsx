@@ -1,7 +1,3 @@
-import StoreSource, { useStoreSource } from "../home/StoreSource";
-import WarehouseStore from "../home/WarehouseStore";
-import WarehouseRefresh from "../home/WarehouseRefresh";
-import { useLingXing } from "../home/lingxingContext";
 import { groupedStoreOptions } from "../../../lib/storeGroups";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -68,28 +64,11 @@ const PRESETS = [
 ];
 
 export default function BiPage() {
-  const {loading,web,initial}=useStoreSource();
-  if(loading)return <Skeleton rows={5}/>;
-  if(!web)return <Dashboard/>;
-  return <WarehouseStore initial={initial}><LocalDashboard/></WarehouseStore>;
-}
-
-function LocalDashboard(){
-  const {warehouse,reload}=useLingXing();
-  if(!warehouse)return null;
-  if(!warehouse.ready || !warehouse.builtin || !warehouse.revision) return <div className="bi-page dsx-enter">
-    <PageHeader title="经营分析" actions={<StoreSource web/>}/>
-    <div className="bi-scroll">{warehouse.ready && <Notice>请在工作台登录领星以读取产品表现。</Notice>}{warehouse.login}</div>
-  </div>;
-  return <Dashboard key={warehouse.revision} revision={warehouse.revision} checkAccount={reload}/>;
-}
-
-function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>Promise<void>}) {
   const [params, setParams] = useSearchParams();
   const tab: Tab = (TABS.find((t) => t.key === params.get("tab"))?.key) || "overview";
   const setTab = (t: Tab) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", t); return n; }, { replace: true });
 
-  const prefsKey=revision ? LS+".web."+revision : LS;
+  const prefsKey=LS;
   const prefs = useMemo(()=>readPrefs(prefsKey), [prefsKey]);
   const [range, setRange] = useState<RangeKey>(prefs.range);
   const [custom, setCustom] = useState(() => rangeOf("30", { start: "", end: "" }));
@@ -100,24 +79,22 @@ function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>P
   }, [prefsKey, range, sids, compare]);
 
   const r = rangeOf(range, custom);
-  const filter: BiFilter = useMemo(() => ({ start:r.start,end:r.end,sids,compare,revision }),
-    [r.start,r.end,sids,compare,revision]);
-  const period=[r.start,r.end,compare?"1":"0"].join("/");
-
+  const filter: BiFilter = useMemo(() => ({ start:r.start,end:r.end,sids,compare }),
+    [r.start,r.end,sids,compare]);
   const [status, setStatus] = useState<BiStatus | null>(null);
   const [statusErr, setStatusErr] = useState("");
   const statusSeq=useRef(0);
   const loadStatus = useCallback(async () => {
     const seq=++statusSeq.current;
     try {
-      const result=await biStatus(revision);
+      const result=await biStatus();
       if(seq!==statusSeq.current)return;
       setStatus(result); setStatusErr("");
     } catch (e) {
       if(seq!==statusSeq.current)return;
       setStatus(null);setStatusErr(errText(e, "读取同步状态失败"));
     }
-  }, [revision]);
+  }, []);
   useEffect(() => { void loadStatus(); }, [loadStatus]);
   // 同步进行中时每 5 秒看一次进度，完了就停
   useEffect(() => {
@@ -137,18 +114,13 @@ function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>P
   }, [status?.progress?.running]);
 
   const yesterday = rangeOf("7", custom).end;
-  const showControls = !!revision || (!!status && hasData);
-  const covered = status?.dates?.filter(d=>d>=r.start && d<=r.end).length ?? 0;
-  const expected = Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1;
-  const webRefresh=revision && <WarehouseRefresh key={revision+period} scope="performance" revision={revision}
-    period={period} reload={()=>{void loadStatus();void checkAccount?.();setDataTick(n=>n+1);}}/>;
-
+  const showControls = !!status && hasData;
   return (
     <div className="bi-page dsx-enter">
       <PageHeader<Tab>
         title="经营分析"
         meta={status && <>
-          {revision ? <MetaItem tone={covered===expected?"good":"idle"}>产品表现 · 已同步 {covered}/{expected} 天</MetaItem> : <SyncMeta status={status} />}
+          <SyncMeta status={status} />
           {showControls && (
             // 金额单位是「这页数字怎么读」的状态，不是要操作的控件：放状态行，给页头那一行腾地方
             <span className="bi-currency">
@@ -158,8 +130,7 @@ function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>P
           )}
         </>}
         actions={<>
-          <StoreSource web={!!revision}/>
-          {!revision && status && <SyncButton status={status} onSync={async () => { await biSync(false); await loadStatus(); }} />}
+          {status && <SyncButton status={status} onSync={async () => { await biSync(false); await loadStatus(); }} />}
         </>}
         tabs={showControls ? TABS : undefined} tab={tab} onTab={setTab}
         toolbar={showControls && (
@@ -172,7 +143,6 @@ function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>P
               <MultiSelect<number> icon="store" allLabel="全部店铺" unit="个店铺" value={sids} onChange={setSids}
                                    options={groupedStoreOptions(storeList, (s) => Number(s.sid))} />
             )}
-            {webRefresh}
           </>
         )}
       />
@@ -181,15 +151,10 @@ function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>P
       <div className="bi-scroll">
       {statusErr && <Notice tone="bad">{statusErr}</Notice>}
       {!status && !statusErr && <Card><Skeleton rows={4} /></Card>}
-      {revision && status && covered>0 && covered<expected &&
-        <Notice tone="warn">仅汇总已同步的 {covered} 天。历史数据补齐后自动更新。</Notice>}
-      {revision && status && !covered ? (
-        <Card><EmptyState icon="bi" title="所选日期暂无产品表现"
-          desc="工作台会用已登录的领星账号按天读取，完成后自动显示。也可点刷新重试。"/></Card>
-      ) : status && !hasData && !revision ? (
+      {status && !hasData ? (
         <Onboarding status={status} onEnable={async () => { await biSync(true); await loadStatus(); }} />
       ) : status && (
-        <div className="dsx-stack dsx-enter" key={revision ? tab+period+sids.join(",") : tab}>
+        <div className="dsx-stack dsx-enter" key={tab}>
           {tab === "overview" && <OverviewTab filter={filter} tick={dataTick} />}
           {tab === "sales" && <FocusTab filter={filter} tick={dataTick} focus="sales" />}
           {tab === "ads" && <FocusTab filter={filter} tick={dataTick} focus="ads" />}

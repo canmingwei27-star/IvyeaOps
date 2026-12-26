@@ -8,7 +8,6 @@ import { useCallback, useEffect, useState } from "react";
 import MarketplacePicker from "../../components/MarketplacePicker";
 import { Button, MetaItem, Notice, PageHeader, Segmented, Select } from "../../components/ds";
 import Icon from "../../components/Icon";
-import { shopProducts,type ShopProducts } from "../../api/dataSources";
 import { listSellers } from "../../api/lingxing";
 import {
   insightDelete, insightError, insightEstimate, insightJobs, insightKinds, insightStart,
@@ -18,7 +17,6 @@ import { currencyOf } from "../../lib/marketplaces";
 import { groupedStoreOptions } from "../../lib/storeGroups";
 import { getDataSource, setDataSource } from "../../lib/dataSource";
 import { LocalWords } from "./commerce/LocalProfile";
-import WebCampaign from "./commerce/WebCampaign";
 import JobView from "./insight/JobView";
 import { AgentPicker, ExtraSourcePicker, SourcePicker, useInsightOptions } from "../../components/insight/AnalysisPickers";
 import { ALL_SOURCES, allSourcesChoice } from "../../lib/sourceScope";
@@ -45,8 +43,6 @@ export default function KeywordStrategy() {
   const [rivals, setRivals] = useState("");
   const [price, setPrice] = useState("");
   const [acos, setAcos] = useState("");
-  const [localStore,setLocalStore]=useState<ShopProducts>();
-  const [sku,setSku]=useState("");
   const [sid, setSid] = useState("");
   const [source, setSource] = useState<string>(() => getDataSource() === "web:sellersprite" ? "web:sellersprite" : "sorftime");
   const local = source === "web:sellersprite";
@@ -62,8 +58,6 @@ export default function KeywordStrategy() {
   const [sellers, setSellers] = useState<Seller[]>([]);
   const [ready, setReady] = useState<boolean | null>(null);
   const [estimate, setEstimate] = useState<number | null>(null);
-  const [launch,begin]=useState("");
-  const [finished,done]=useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [hist, setHist] = useState<InsightJobMeta[]>([]);
@@ -102,11 +96,6 @@ export default function KeywordStrategy() {
     }).catch(() => undefined);
     }, []);
   useEffect(() => {
-    if(local){
-      let alive=true;
-      shopProducts().then(v=>{if(alive)setLocalStore(v)}).catch(()=>{if(alive)setLocalStore(undefined)});
-      return ()=>{alive=false};
-    }
     // 连了领星就能读店铺：选了店铺，否定词会用它近 7 天真实的「高点击 0 单」搜索词
     listSellers<Seller>()
       .then(setSellers)
@@ -121,8 +110,6 @@ export default function KeywordStrategy() {
     return () => { alive = false; };
   }, [mode, site, qOk, q, primaryId]);
 
-  const localChoices=local&&mode==="asin"?(localStore?.rows||[]).filter(r=>r.asin===q&&r.site===site):[];
-  const selectedSku=localChoices.find(r=>JSON.stringify([r.shop,r.msku])===sku);
   const start = async () => {
     if (!qOk || !rivalsOk || running) return;
     setErr("");
@@ -130,7 +117,6 @@ export default function KeywordStrategy() {
       const meta = await insightStart("keyword_strategy", {
         mode, query: q, site, competitors: rivalList,
         price: price.trim() || null, target_acos: acos.trim() || null, sid: local ? null : sid || null,
-        ...(selectedSku&&localStore?{local_item:{shop:selectedSku.shop,msku:selectedSku.msku,revision:localStore.account.rev}}:{}),
         source, agent, cross_sources: local ? [] : extras, product_text: productText.trim(),
       });
       setHist((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
@@ -155,7 +141,6 @@ export default function KeywordStrategy() {
   };
 
   const onUpdate = (j: InsightJob) => {
-    if(j.status==="done")done(j.id);
     setRunning(j.status === "queued" || j.status === "running");
     setHist((prev) => prev.map((x) => (x.id === j.id
       ? { ...x, status: j.status, verdict: j.verdict, spent: j.spent, finished_at: j.finished_at, steps: j.steps } : x)));
@@ -243,12 +228,6 @@ export default function KeywordStrategy() {
               <span>补充词源<i>和主数据源一起取拓展词；不选 = 全部已配好的</i></span>
               <ExtraSourcePicker opts={opts} value={extras} onChange={setExtras} />
             </div>}
-            {localChoices.length>0&&<label className="kws-f">
-              <span>本机领星商品<i>仅使用能唯一归属此 MSKU 的近 7 天成交搜索词</i></span>
-              <select className="dsx-input" value={selectedSku?sku:""} onChange={e=>setSku(e.target.value)}>
-                <option value="">不用店铺搜索词</option>
-                {localChoices.map(r=><option key={r.shop+r.msku} value={JSON.stringify([r.shop,r.msku])}>{r.shop} · {r.msku}</option>)}
-              </select></label>}
             {!local && sellers.length > 0 && (
               <label className="kws-f">
                 <span>用店铺的真实搜索词<i>近 7 天高点击 0 单的进否定，≥3 单的优先放进精准</i></span>
@@ -269,10 +248,6 @@ export default function KeywordStrategy() {
         {err && <Notice tone="bad">{err}</Notice>}
       </section>
 
-      {jobId&&jobId===finished&&<div className="wop">
-        <div className="wop-head"><b>广告批量表</b><Button kind="primary" onClick={()=>begin(launch===jobId?"":jobId)}>{launch===jobId?"收起广告草稿":"通过领星创建广告活动"}</Button></div>
-        {launch===jobId&&<WebCampaign key={jobId} job={jobId}/>}
-      </div>}
       {jobId && (
         <JobView id={jobId} onBack={() => { setJobId(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} onUpdate={onUpdate}
                  askPrompt={(j) => `附件是一份关键词策略「${j.title}」（分组、出价、否定词都由程序算出）。请先读完，再回答我的问题：`} />

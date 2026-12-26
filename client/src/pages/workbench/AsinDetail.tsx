@@ -4,7 +4,6 @@ import { fetchAsinDetail, type AsinDetail as Detail, type AsinHistoryPoint } fro
 import { addWatch, pulseAsin } from "../../api/home";
 import { errText } from "../../lib/errText";
 import { amazonDp } from "../../lib/marketplaces";
-import { useStoreSource } from "./home/StoreSource";
 import { useAuth } from "../../App";
 import TrendChart, { seriesColor, type TrendSeries } from "../../components/TrendChart";
 import { fmtMoney, fmtNum, fmtPct, fmtWhen } from "../../components/insights/ui";
@@ -69,7 +68,6 @@ export default function AsinDetail() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { role } = useAuth();
-  const { web, loading: choosing } = useStoreSource(role === "admin");
   const marketplace = (params.get("marketplace") || "").toUpperCase();
   const [data, setData] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -82,18 +80,17 @@ export default function AsinDetail() {
 
   const load = useCallback(async () => {
     const my = ++seq.current;
-    if (choosing) return;
     setLoading(true);
     setErr("");
     try {
-      const d = await fetchAsinDetail(asin, marketplace, web);
+      const d = await fetchAsinDetail(asin, marketplace);
       if (my === seq.current) setData(d);
     } catch (e) {
       if (my === seq.current) { setErr(errText(e, "读取失败")); setData(null); }
     } finally {
       if (my === seq.current) setLoading(false);
     }
-  }, [asin, marketplace, web, choosing]);
+  }, [asin, marketplace]);
 
   useEffect(() => { setData(null); void load(); }, [load]);
 
@@ -251,7 +248,7 @@ export default function AsinDetail() {
             </Card>
 
             {role === "admin" && (
-              <Card title={"我的库存与利润 · " + (web ? "本机账号" : "领星 API")} desc={(data.store?.inventory_synced_at || data.store?.profit_synced_at) ? `领星数据 ${fmtWhen(data.store?.inventory_synced_at || data.store?.profit_synced_at || "")}` : "只读已缓存的领星数据"} flush
+              <Card title="我的库存与利润 · 领星 MCP" desc={(data.store?.inventory_synced_at || data.store?.profit_synced_at) ? `领星数据 ${fmtWhen(data.store?.inventory_synced_at || data.store?.profit_synced_at || "")}` : "只读已缓存的领星数据"} flush
                     actions={<Link className="dsx-btn ghost sm" to={`/bi?tab=detail&q=${encodeURIComponent(asin)}`}>经营分析<Icon name="arrow-right" size={14} /></Link>}>
                 {inv.length === 0 && prof.length === 0 ? (
                   <EmptyState compact icon="package" title="领星里没有它的库存或利润记录" desc="打开这一页不会去拉领星，只看已缓存的数据。" />
