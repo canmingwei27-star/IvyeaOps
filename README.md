@@ -3,7 +3,7 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/Hector-xue/IvyeaOps?label=release)](https://github.com/Hector-xue/IvyeaOps/releases/latest)
 [![Stars](https://img.shields.io/github/stars/Hector-xue/IvyeaOps?style=flat&logo=github)](https://github.com/Hector-xue/IvyeaOps/stargazers)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+![Platform](https://img.shields.io/badge/platform-fnOS%20Docker-lightgrey)
 
 **开源、自托管的亚马逊运营工作台。** 广告巡检与优化、Listing 整套主图、市场调研、知识库，
 用一句话交给 AI 去做；动真实店铺的每一步都要你点头。数据和密钥只留在你自己的机器上。
@@ -20,7 +20,7 @@
 - **[数字员工](docs/DIGITAL-EMPLOYEES.md)**　四位员工已内置。在「Bot 中控台 → 数字员工」点「对话」或示例问题，也可以发起团队讨论、分派工作单和跟进新品上市。
 - **Listing**：一张白底图锁定产品真值，整套主图 / A+ 一次直出，逐张质检、人工复核后交付；一键翻译成多站点语言。
 - **数据私有**：装在自己的电脑或服务器上，不经过任何第三方 SaaS。
-- **开箱即用**：Windows / macOS 有免环境安装包，双击就能用。
+- **部署**：在飞牛 fnOS 上用 Docker Compose 安装，由浏览器访问。
 
 ---
 
@@ -90,26 +90,21 @@
 
 ---
 
-## 快速开始
+## 飞牛 fnOS Docker
 
-**Windows**：到 [Releases](https://github.com/Hector-xue/IvyeaOps/releases/latest) 下载
-`IvyeaOps-Windows-x64.zip`，解压后双击 **`IvyeaOpsServer.exe`**，不用装 Python / Node。
+在飞牛开启 Docker 后，从 SSH 进入用于保存项目的共享目录。将下方 `nas.local` 换成浏览器实际访问的 NAS 主机名或 IP，然后执行：
 
-**macOS**：下载 `IvyeaOps-macOS.zip`，解压后双击 **`IvyeaOps.app`**。首次被拦截时右键 →「打开」一次即可。
-
-**Linux**：
-
-```bash
-curl -L https://github.com/Hector-xue/IvyeaOps/releases/latest/download/IvyeaOps.zip -o IvyeaOps.zip
-unzip IvyeaOps.zip && cd IvyeaOps
-bash scripts/install.sh && bash scripts/start.sh
+```sh
+curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/IvyeaOps/main/scripts/install-fnos.sh | sh -s -- http://nas.local:3081
 ```
 
-浏览器打开 **http://127.0.0.1:8001**，首启向导会带你配好模型和密钥。
+首次安装会构建镜像并生成管理员密码。安装完成后，从同一地址打开 IvyeaOps。默认界面是分组侧栏和业务入口首页，可在账户菜单切换到任务台布局。
 
-> 国内网络把下载地址换成 `https://ghfast.top/https://github.com/...` 即可，安装脚本会自动切到国内镜像。
-> 服务器部署（nginx / HTTPS / systemd）、局域网共享、从源码构建见 [`docs/INSTALL.md`](docs/INSTALL.md)；
-> 装不上先看 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)。
+已有 Docker 部署在原项目目录更新代码，保留 `.env` 和原 Compose 项目名，再运行 `docker compose up -d --build --wait`。已有显式设置 `PORT` 的部署继续使用原端口。原来依赖 `8080` 默认值的部署，如需保留地址，升级前在 `.env` 写入 `PORT=8080`。若浏览器地址有变化，将 `IVYEA_OPS_ALLOWED_ORIGINS` 同步为实际地址。工作台和智能体分别使用 `ivyea-ops-data` 与 `ivyea-agent-data` 卷。网站更新通过重新构建镜像完成。
+
+在飞牛图形界面导入时选仓库的 `docker-compose.yml`，先创建同目录 `.env`，设置 `ADMIN_PASSWORD`、随机 `IVYEA_OPS_SECRET` 和浏览器使用的 `IVYEA_OPS_ALLOWED_ORIGINS`。可用 `PORT=3081` 指定宿主端口。
+
+详细安装、更新和迁移见[飞牛部署手册](docs/INSTALL.md)，常见问题见[排障手册](docs/TROUBLESHOOTING.md)。
 
 ---
 
@@ -129,7 +124,7 @@ bash scripts/install.sh && bash scripts/start.sh
 
 后端 FastAPI（Python），前端 React + Vite（TypeScript），后端直接托管前端构建产物。
 前后端按板块拆分，路由、服务、页面一一对应，新增一个板块就是加一组这三样再挂到导航上。
-目录结构与开发约定见 [`AGENTS.md`](AGENTS.md) 和 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
+功能分组和前后端代码入口见[功能模块目录](docs/FEATURE-MODULES.md)。目录结构与开发约定见 [`AGENTS.md`](AGENTS.md) 和 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
 
 ---
 

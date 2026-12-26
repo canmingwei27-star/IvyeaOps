@@ -1,17 +1,28 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        IVYEA_AGENT_REF: ${IVYEA_AGENT_REF:-v1.17.1}
     container_name: ivyea-ops
     restart: unless-stopped
     ports:
-      - "${PORT:-8080}:80"
+      - "${PORT:-3081}:80"
     volumes:
       - ivyea-ops-data:/app/data
+      - ivyea-agent-data:/root/.ivyea
     env_file:
       - .env
     environment:
       - IVYEA_OPS_DATA_DIR=/app/data
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1/api/health]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
 
 volumes:
   ivyea-ops-data:
     driver: local
+  ivyea-agent-data:

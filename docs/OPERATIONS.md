@@ -1,6 +1,6 @@
 # 运维手册：备份、升级、配置与部署
 
-> 从 README 拆出来的进阶内容。安装入门见 [README](../README.md#快速开始)，排障见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
+> 从 README 拆出来的进阶内容。安装入门见 [README](INSTALL.md)，排障见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
 
 ## 备份与迁移
 
@@ -18,48 +18,22 @@
 
 每天凌晨 3 点会自动备份一次（本地保留 7 份）。自动备份不带口令 —— 它保的是"数据还在"，换机器完整还原仍需手动做一次带口令的备份。
 
-## 更新升级（不影响你的数据）
+## 更新升级
 
-代码与数据是分离的：你的配置和数据**全部被 `.gitignore` 保护、不在版本控制里**，更新时不会被动到——
-- `server/.env`（密钥/密码/API Key）
-- `data/`（所有 `*.sqlite3` 数据库、`hub_settings.json` 设置、上传文件）
-- `~/.hermes/skill-studio/`（Skill、快照）
+在原 Compose 项目目录更新代码并重新构建容器。
 
-**Linux / macOS** —— 一条命令：
-```bash
-bash scripts/update.sh
-```
-> 等价于 `git pull` + 刷新依赖 + 重建前端；`.env`/`data/` 原样保留。完成后按提示重启服务
-> （systemd：`sudo systemctl restart ivyea-ops`；脚本启动：Ctrl+C 后 `bash scripts/start.sh`）。
-
-**Windows x64 免 Python 包** —— 优先在网页侧边栏更新：
-
-打开 IvyeaOps 后，侧边栏左下角会显示当前版本。检测到新版本时，版本号旁会出现红点，点击旁边的 **更新** 即可自动下载最新版、保留数据并重启。
-
-如果网页打不开，也可以直接双击：
-
-```text
-更新 IvyeaOps Windows x64.bat
+```sh
+git pull --ff-only
+docker compose up -d --build --wait
 ```
 
-它会自动停止后台服务、下载最新版 `IvyeaOps-Windows-x64.zip`、覆盖程序文件、保留
-`data\` / `logs\` / `server\.env`，最后重新启动。用户不需要手动备份或搬目录。
-
-**Windows 源码 / 普通包（git clone 安装）** —— 在仓库目录里：
-```powershell
-git pull
-```
-然后重新双击「安装 IvyeaOps.bat」（可选安装项一路回车/选 N 即可；`.env` 已存在会自动跳过、不覆盖），完成后重新双击「启动 IvyeaOps.bat」。
-
----
+保留原项目名、根目录 `.env` 和两个数据卷。跨机器迁移时备份工作台和智能体数据，见[飞牛部署手册](INSTALL.md)。
 
 ## 配置模型（两层）
 
 IvyeaOps 采用两层配置：
 
-**第一层 · 启动配置（`server/.env`）**：仅启动时读取一次。
-必填：`IVYEA_OPS_SECRET`、`IVYEA_OPS_PASSWORD_HASH`、`IVYEA_OPS_ALLOWED_ORIGINS`。
-由 `install.sh` / `install.ps1` 自动生成。
+**第一层 · 启动配置（项目根目录 `.env`）**：由 Docker Compose 传入容器。飞牛安装脚本生成 `IVYEA_OPS_SECRET`、`ADMIN_PASSWORD` 和 `IVYEA_OPS_ALLOWED_ORIGINS`。
 
 **第二层 · 运行时配置（`data/hub_settings.json`）**：在网页「系统配置」里编辑。
 存放各类 API 密钥、集成路径、告警阈值等。留空时自动回退到对应的 `IVYEA_OPS_*` 环境变量，
@@ -101,28 +75,13 @@ IvyeaOps 默认内置 IvyeaAgent：右下角常驻图标提供会话、知识库
 
 ---
 
-## 生产环境部署（Linux）
-
-生产环境推荐 nginx 反向代理 + Let's Encrypt + systemd：
-
-```bash
-cp deploy/install.conf.example deploy/install.conf
-$EDITOR deploy/install.conf   # 设置 SERVER_NAME、INSTALL_DIR 等
-bash scripts/render-deploy.sh
-# 按打印出的 sudo cp 指引落地 nginx / systemd 配置
-```
-
-服务以 systemd 单元 `ivyea-ops` 运行（监听 :8001，托管 `client/dist`）。
-完整指南见 [`docs/INSTALL.md`](INSTALL.md)，可选集成见 [`docs/INTEGRATIONS.md`](INTEGRATIONS.md)。
-
----
-
 ## 项目结构
 
 ```
 IvyeaOps/
 ├── server/                FastAPI 后端（Python）
 │   ├── app/
+│   │   ├── features/      按业务功能注册 API 路由
 │   │   ├── core/          配置、设置、安全、集成
 │   │   ├── routers/       每个功能一个路由（lingxing / brain / market / listing / agent_hub …）
 │   │   ├── services/      各功能的业务逻辑
@@ -131,21 +90,16 @@ IvyeaOps/
 │   └── requirements.txt
 ├── client/                React + Vite 前端（TypeScript）
 │   └── src/
+│       ├── features/          按业务功能注册前端路由
 │       ├── pages/workbench/   各工作台板块
 │       ├── agents/            「外部智能体」原生移植子应用
 │       ├── components/        通用组件
 │       ├── layouts/           侧边栏 / 主框架
 │       └── api/               类型化 API 客户端
 ├── data/                  运行时数据（SQLite、hub_settings.json）— gitignore
-├── deploy/                nginx / systemd / cron / docker 模板
-├── scripts/
-│   ├── install.sh         Linux / macOS 一键安装
-│   ├── install.ps1        Windows 普通包一键安装
-│   ├── install-components.ps1  Windows 安装 / 修复 IvyeaAgent 与可选外部组件
-│   ├── update-exe.ps1     Windows x64 免 Python 包一键更新
-│   ├── windows-action-gui.ps1  Windows x64 更新 / 停止图形窗口
-│   ├── start.sh           Linux / macOS 启动
-│   └── render-deploy.sh   渲染生产部署配置
+├── deploy/docker/         容器入口和反向代理配置
+├── docker-compose.yml    飞牛部署定义
+├── scripts/               飞牛安装和开发工具
 └── docs/
     ├── CONFIG.md          完整配置参考
     ├── INSTALL.md         生产部署指南

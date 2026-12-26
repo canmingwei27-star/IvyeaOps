@@ -1,27 +1,24 @@
 # 配置项参考
 
-> **不必逐项手动配。** 一键安装（`install.sh` / 双击「安装 IvyeaOps.bat」）会自动
-> 生成必需的 `server/.env`；登录后的「首启向导」再引导你连上主脑（AI 模型）
-> 就能用全部 AI 功能。**本文是参考手册**——下面大多数项要么可选、要么有合理默认值，
-> 只在你要深度定制时才需要看。
+> [飞牛一键安装](INSTALL.md)会生成启动配置。模型和业务数据源在网页的系统配置中连接。
 
 IvyeaOps 有两层配置。本文未列出的都是代码常量——没有其他配置文件。
 
-## 第 1 层 · 启动环境变量（`server/.env`）
+## 第 1 层 · 启动环境变量（Compose 项目根目录 `.env`）
 
 服务启动时读取一次，是 IvyeaOps 能跑起来的前提。改完文件后需重启服务才生效。
 
 | 键 | 用途 | 说明 |
 |---|---|---|
 | `IVYEA_OPS_HOST` | 监听地址（默认 `127.0.0.1`） | 不要直接对外暴露，由 nginx 反代。 |
-| `IVYEA_OPS_PORT` | 监听端口（默认 `8001`） | 必须与 nginx + systemd 模板一致。 |
+| `PORT` | NAS 对外端口，默认 `3081` | 容器内应用使用 `8001`。 |
 | `IVYEA_OPS_DEV` | `1` 时允许 Vite 开发服务器跨域并去掉 `Secure` cookie | 生产环境填 `0`。 |
 | `IVYEA_OPS_SECRET` | 会话 cookie 的 itsdangerous 签名密钥 | 必须稳定；重新生成会让所有人退出登录。 |
 | `IVYEA_OPS_USER` | 管理员用户名 | 单管理员，通常 `admin`。 |
-| `IVYEA_OPS_PASSWORD_HASH` | 管理员密码的 bcrypt 哈希 | 用 `python -m app.core.hashpw` 生成。 |
+| `IVYEA_OPS_PASSWORD_HASH` | 管理员密码的 bcrypt 哈希 | 首次部署也可设置 `ADMIN_PASSWORD`，容器启动时从它生成哈希。 |
 | `IVYEA_OPS_ALLOWED_ORIGINS` | 允许发起 POST 的来源（逗号分隔） | 必填；CSRF 防护会拒绝其他来源。 |
 | `IVYEA_OPS_COOKIE_DOMAIN` | 会话 cookie 的域 | 留空 = 仅当前主机（最安全）；填 `.example.com` 可子域共享。 |
-| `IVYEA_OPS_DATA_DIR` | SQLite、上传、hub_settings.json 的存放目录 | 默认 `<repo>/data/`。 |
+| `IVYEA_OPS_DATA_DIR` | SQLite、上传、hub_settings.json 的存放目录 | Compose 挂载到 `/app/data`。 |
 | `IVYEA_OPS_TERMINAL_AUTOCAPTURE` | `1` 时持续快照活动 tmux 面板 | 默认开。 |
 | `IVYEA_OPS_TERMINAL_AUTOCAPTURE_INTERVAL` | 两次快照间隔秒数 | 默认 `300`。 |
 
@@ -123,43 +120,14 @@ ivyea retrieval embeddings --probe  # 实际编码一次做验证
 
 也就是说：在 `.env` 里设好合理默认值让全新安装就能跑，再到 UI 里细调。
 
-## 跨进程：cpu_alert cron
-
-`scripts/cpu_alert.py` 通过 `/etc/cron.d/` 在进程外运行。它 import
-`app.core.hub_settings` 读取与在线服务相同的值，所以在 UI 里改阈值/通道后，
-下一分钟即生效，无需重启任何东西。
-
-`cpu_alert.py` 的兜底链：
-
-1. hub_settings.json
-2. `IVYEA_OPS_ALERT_*` 环境变量
-3. `/root/.hermes/.env`（Hermes 同机安装时的便利——`FEISHU_APP_ID` 等）。
-   若 Hermes 装在别处或想完全禁用此兜底，用 `HERMES_ENV=` 环境变量覆盖。
-
-## 部署期模板
-
-`deploy/install.conf`（已 gitignore）喂给 `scripts/render-deploy.sh`，后者把
-`${VAR}` 占位替换进：
-
-- `deploy/nginx/ivyea-ops.conf.template`
-- `deploy/systemd/ivyea-ops.service.template`
-- `deploy/cron.d/ivyea-ops-cpu-alert.template`
-
-渲染产物落在 `deploy/dist/`。脚本会打印把它们安装到 `/etc/` 的 sudo 命令。
-
-部署配置这一层刻意与 `.env`、hub_settings 分开——后两者由**应用**读取，
-而 `install.conf` 由**安装器**读取。
-
 ## 速查：改 X 去哪改？
 
 | 想改… | 在哪改 | 要重启吗？ |
 |---|---|---|
 | 管理员密码 | UI → 账号安全（或重新哈希 + `.env`） | 否 |
 | 主脑 / 看图 / 生图 / Sorftime 等 key | UI → 连接卡 / 更多设置 | 否 |
-| CPU 报警阈值 | UI → 高级/运维 | 否（下一次 cron） |
-| 飞书报警通道 | UI → 飞书 / Lark 通知 | 否（下一次 cron） |
+| 飞书报警通道 | UI → 飞书 / Lark 通知 | 否 |
 | 内嵌 iframe 地址 | UI → 高级/运维 | 仅刷新页面 |
 | 外部工具路径 | UI → 智能体（外部集成路径） | 否 |
-| 监听端口 | `server/.env` `IVYEA_OPS_PORT` + render-deploy.sh | 是（systemd + nginx reload） |
-| 公网域名 | `deploy/install.conf` SERVER_NAME + render-deploy.sh | nginx reload |
-| 会话密钥 | `server/.env` `IVYEA_OPS_SECRET` | 是（强制重新登录） |
+| NAS 对外端口 | 根目录 `.env` 的 `PORT`，并同步 `IVYEA_OPS_ALLOWED_ORIGINS` | 用 Compose 重建容器 |
+| 会话密钥 | 根目录 `.env` 的 `IVYEA_OPS_SECRET` | 是（强制重新登录） |

@@ -14,13 +14,16 @@ export PYTHONPATH=/app/server
 export PYTHONUNBUFFERED=1
 
 # Generate password hash from ADMIN_PASSWORD env var
-if [ -n "$ADMIN_PASSWORD" ] && [ -z "$IVYEA_OPS_PASSWORD_HASH" ]; then
-    export IVYEA_OPS_PASSWORD_HASH=$(python3 -c "import bcrypt,sys; print(bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt()).decode())" "$ADMIN_PASSWORD")
+if [ -n "${ADMIN_PASSWORD:-}" ] && [ -z "$IVYEA_OPS_PASSWORD_HASH" ]; then
+    IVYEA_OPS_PASSWORD_HASH=$(python3 -c 'import bcrypt, os; print(bcrypt.hashpw(os.environ["ADMIN_PASSWORD"].encode(), bcrypt.gensalt()).decode())')
+    export IVYEA_OPS_PASSWORD_HASH
+    unset ADMIN_PASSWORD
 fi
 
 # Generate secret if not set
 if [ -z "$IVYEA_OPS_SECRET" ]; then
-    export IVYEA_OPS_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+    IVYEA_OPS_SECRET=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+    export IVYEA_OPS_SECRET
 fi
 
 echo "  Starting backend..."
@@ -44,7 +47,7 @@ NGINX_PID=$!
 
 echo ""
 echo "====================================="
-echo "  Ready! http://localhost:8080"
+echo "  nginx proxy starting on container port 80"
 echo "====================================="
 
 cleanup() {

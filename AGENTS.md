@@ -20,10 +20,10 @@ AI 能力统一由 [IvyeaAgent](https://github.com/Hector-xue/ivyea-agent) 提�
 cd client && npm run build      # 前端构建（改前端后必须跑，生产直接吃 dist）
 cd client && npm run typecheck  # 类型检查
 cd server && python3 -m pytest  # 后端测试
-systemctl restart ivyea-ops     # 改后端后重启生效
+docker compose up -d --build    # 飞牛部署更新
 ```
 
-改前端**只需要 build**，改后端**必须重启服务**。
+开发时可单独构建前端或重启后端。更新飞牛部署时重建 Compose 镜像。
 
 ## 工作方式：五步开发流
 
@@ -76,7 +76,7 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - 本机改 + 构建 + 重启自测 + 本地 commit 可以不问。
 - `main` 受 ruleset 保护：禁删、禁 force push、须走 PR（审批数 0，可自合）。自动化一律
   建分支 + PR，不要直推。
-- 发版要带上 IvyeaAgent 的 release tag，解析不到就让构建失败，不能悄悄回退 main。
+- Docker 构建使用明确的 IvyeaAgent release tag。
 
 ## 几条容易再犯的坑
 

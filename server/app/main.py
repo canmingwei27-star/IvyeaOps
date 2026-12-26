@@ -14,7 +14,7 @@ from app.core.obs import configure_logging  # noqa: E402
 
 configure_logging()
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -23,52 +23,17 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.core import obs
 from app.core.config import settings
 from app.core.errors import ContractError, ServiceError
-from app.core.security import require_admin, require_module
 from app.core.skill_paths import (
     SKILLS_ROOT,
     ensure_studio_dirs,
     studio_paths_summary,
 )
-from app.routers import ad_audit, amazon, auth, brain, health, ivyea_agent, monitor, skill, terminal
-from app.routers import cockpit as cockpit_router
-from app.routers import store_insights as store_insights_router
-from app.routers import asin as asin_router
-from app.routers import inbox as inbox_router
-from app.routers import preview as preview_router
-from app.routers import media as media_router
-from app.routers import bots as bots_router
-from app.routers import digital as digital_router
-from app.routers import bot_hooks as bot_hooks_router
-from app.routers import connections as connections_router
-from app.routers import mail as mail_router
-from app.routers import automation as automation_router
-from app.routers import bi as bi_router
-from app.routers import listing as listing_router
-from app.routers import image_translate as image_translate_router
-from app.routers import market as market_router
-from app.routers import playbook as playbook_router
-from app.routers import home as home_router
-from app.routers import schedules as schedules_router
-from app.routers import assistant as assistant_router
-from app.routers import help as help_router
-from app.routers import hub_settings as hub_settings_router
-from app.routers import global_agent as global_agent_router
-from app.routers import data_sources as data_sources_router
-from app.routers import desk as desk_router
-from app.routers import projects as projects_router
-from app.routers import git as git_router
-from app.routers import setup as setup_router
-from app.routers import deep_analysis as deep_analysis_router
-from app.routers import selection as selection_router
-from app.routers import insight as insight_router
-from app.routers import skill_tools as skill_tools_router
-from app.routers import autofix as autofix_router
-from app.routers import lingxing as lingxing_router
-from app.routers import skill_market as skill_market_router
-from app.routers import notify as notify_router
-from app.routers import mcp_server as mcp_server_router
-from app.routers import mcp_tokens as mcp_tokens_router
-from app.agents.router import api_router as agents_api_router, ws_router as agents_ws_router
+from app.features.system.routes import register_routes as register_system_routes
+from app.features.commerce.routes import register_routes as register_commerce_routes
+from app.features.research.routes import register_routes as register_research_routes
+from app.features.listing.routes import register_routes as register_listing_routes
+from app.features.agents.routes import register_routes as register_agents_routes
+from app.features.capabilities.routes import register_routes as register_capabilities_routes
 
 logger = logging.getLogger("ivyea.main")
 
@@ -765,90 +730,13 @@ async def _unhandled_exception_handler(request: Request, exc: Exception):
     )
 
 
-# --- API routes (prefixed /api) ---
-# IMPORTANT: must be registered BEFORE the SPA catch-all below.
-# Admin-only dependency: locks routers that can execute code / touch the
-# filesystem / change config. Registered (non-admin) users get 403.
-_ADMIN = [Depends(require_admin)]
-
-app.include_router(health.router, prefix="/api", tags=["health"])
-app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
-# --- Admin-only (code-exec / filesystem / config / server) ---
-# Grantable modules: admin OR a user granted the matching module key. The four
-# "分析工具" backends share the "tools" key.
-app.include_router(amazon.router, prefix="/api/amazon", tags=["amazon"], dependencies=[Depends(require_module("tools"))])
-app.include_router(ad_audit.router, prefix="/api/ad-audit", tags=["ad-audit"], dependencies=[Depends(require_module("tools"))])
-app.include_router(monitor.router, prefix="/api/monitor", tags=["monitor"], dependencies=[Depends(require_module("servmon"))])
-app.include_router(skill.router, prefix="/api/skill", tags=["skill"], dependencies=[Depends(require_module("skill-hub"))])
-# 能力市场：与 Skill 中心同属一个板块权限。默认关闭（会外联），见 services/skill_market。
-app.include_router(skill_market_router.router, prefix="/api/skill-market", tags=["skill-market"], dependencies=[Depends(require_module("skill-hub"))])
-# 对外 MCP：**故意不挂 require_user** —— 它认的是 Bearer 令牌（见 services/mcp_tokens），
-# 因为连过来的是 Claude Desktop / Cursor，不是浏览器，没有会话 Cookie 可用。
-# 令牌的签发与撤销走下面这组管理接口，只有管理员能动。
-app.include_router(mcp_server_router.router, prefix="/api/mcp", tags=["mcp"])
-app.include_router(mcp_tokens_router.router, prefix="/api/mcp-admin", tags=["mcp"])
-# 通知渠道与 AI 预算：改的是"这台机器往哪儿发请求"，只有管理员能动。
-app.include_router(notify_router.router, prefix="/api/notify", tags=["notify"])
-app.include_router(brain.router, prefix="/api/brain", tags=["brain"], dependencies=[Depends(require_module("brain"))])
-app.include_router(listing_router.publishing.media, prefix="/api", tags=["listing-media"])
-app.include_router(listing_router.router, prefix="/api/listing", tags=["listing"], dependencies=[Depends(require_module("listing"))])
-app.include_router(image_translate_router.router, prefix="/api/image-translate", tags=["image-translate"], dependencies=[Depends(require_module("image-translate"))])
-app.include_router(terminal.router, prefix="/api/terminal", tags=["terminal"], dependencies=[Depends(require_module("terminal"))])
-# /agents (old native Workspace agent hub) retired — superseded by the native
-# Agents backend below. 老的 agent_hub / mcp 路由已随前端 AgentChat/workspace 一起
-# 退役（对应前端文件本次已删）；/agents 路由由 agents UI 承担，
-# agent 的 MCP 走 /api/ivyea-agent/mcp/servers。
-# Agents native backend (replaces the external Node :3002 service). REST is
-# gated by the same "agents" board permission; WS does its own cookie auth.
-app.include_router(agents_api_router, prefix="/api/agents", tags=["agents"], dependencies=[Depends(require_module("agents"))])
-app.include_router(agents_ws_router, prefix="/api/agents", tags=["agents-ws"])
-app.include_router(ivyea_agent.router, prefix="/api/ivyea-agent", tags=["ivyea-agent"], dependencies=[Depends(require_module("agents"))])
-app.include_router(ivyea_agent.bridge_router, prefix="/api/ivyea-agent-bridge", tags=["ivyea-agent-bridge"])
-app.include_router(deep_analysis_router.router, prefix="/api/deep-analysis", tags=["deep-analysis"], dependencies=[Depends(require_module("tools"))])
-app.include_router(selection_router.router, prefix="/api/selection", tags=["selection"], dependencies=[Depends(require_module("tools"))])
-app.include_router(skill_tools_router.router, prefix="/api/skill-tools", tags=["skill-tools"], dependencies=[Depends(require_module("tools"))])
-# 定时任务：与任务台同属 agents 模块授权（本质是"让 Agent 到点自己跑一轮"）。
-app.include_router(schedules_router.router, prefix="/api", tags=["schedules"], dependencies=[Depends(require_module("agents"))])
-# --- Admin-only: config / other users / infra (never grantable) ---
-app.include_router(hub_settings_router.router, prefix="/api", tags=["settings"], dependencies=_ADMIN)
-app.include_router(global_agent_router.router, prefix="/api", tags=["settings"], dependencies=_ADMIN)
-app.include_router(data_sources_router.router, prefix="/api", tags=["data-sources"], dependencies=_ADMIN)
-app.include_router(desk_router.router, prefix="/api", tags=["desk"], dependencies=_ADMIN)
-# 节点端：Bearer ivnode_ 令牌（不认 Cookie），不加管理员依赖；Origin 守卫对 /api/desk-node/ 豁免
-app.include_router(desk_router.node_router, prefix="/api/desk-node", tags=["desk"])
-app.include_router(projects_router.router, prefix="/api", tags=["projects"], dependencies=_ADMIN)
-app.include_router(git_router.router, prefix="/api", tags=["git"], dependencies=_ADMIN)
-app.include_router(setup_router.router, prefix="/api", tags=["setup"], dependencies=_ADMIN)
-app.include_router(autofix_router.router, prefix="/api", tags=["autofix"], dependencies=_ADMIN)
-app.include_router(lingxing_router.router, prefix="/api/lingxing", tags=["lingxing"], dependencies=_ADMIN)
-# 驾驶舱的促销/广告面：数据同源于领星，写通道也同一条 —— 权限就跟着领星走。
-app.include_router(cockpit_router.router, prefix="/api/cockpit", tags=["cockpit"], dependencies=_ADMIN)
-app.include_router(store_insights_router.router, prefix="/api/store", tags=["store"])
-app.include_router(asin_router.router, prefix="/api/asin", tags=["asin"])
-app.include_router(inbox_router.router, prefix="/api/inbox", tags=["inbox"])
-# 产物预览的小工具（对话里的表格存成 xlsx）：只做格式转换，登录即可用。
-app.include_router(preview_router.router, prefix="/api/preview", tags=["preview"])
-app.include_router(media_router.router, prefix="/api/media", tags=["media"])
-# 连接中心：读状态所有登录用户可用（自动化页页头），探测在路由里单独要求管理员。
-app.include_router(connections_router.router, prefix="/api", tags=["connections"])
-app.include_router(mail_router.router, prefix="/api/mail", tags=["mail"], dependencies=[Depends(require_module("mail"))])
-# 自动化页：和原来的定时任务页同一道门（「智能体会话」板块），改动在路由里另要管理员。
-app.include_router(automation_router.router, prefix="/api/automation", tags=["automation"],
-                   dependencies=[Depends(require_module("agents"))])
-# Bot 中控台：同一道门（「智能体会话」板块）。见 ADR-0080。
-app.include_router(digital_router.router, prefix="/api/digital", tags=["bots"], dependencies=_ADMIN)
-app.include_router(bots_router.router, prefix="/api/bots", tags=["bots"], dependencies=[Depends(require_module("agents"))])
-# 不挂登录：令牌即凭据（ADR-0081）
-app.include_router(bot_hooks_router.router, prefix="/api/bot-hooks", tags=["bots"])
-app.include_router(bi_router.router, prefix="/api/bi", tags=["bi"])
-# --- Open to all registered users (analytical; AI forced HTTP-only) ---
-app.include_router(market_router.router, prefix="/api/market", tags=["market"])
-app.include_router(playbook_router.router, prefix="/api/playbook", tags=["playbook"])
-# 统一报告任务：市场调研 / 打法推荐对所有注册用户开放；深度分析类型在路由里按 kind 再查「分析工具」权限
-app.include_router(insight_router.router, prefix="/api/insight", tags=["insight"])
-app.include_router(home_router.router, prefix="/api/home", tags=["home"])
-app.include_router(assistant_router.router, prefix="/api/assistant", tags=["assistant"])
-app.include_router(help_router.router, prefix="/api", tags=["help"])
+# Register feature APIs before the SPA fallback.
+register_system_routes(app)
+register_commerce_routes(app)
+register_research_routes(app)
+register_listing_routes(app)
+register_agents_routes(app)
+register_capabilities_routes(app)
 
 # 任务台能力：从上面这些接口自动生成（见 services/capabilities）。只登记 app，
 # 真正生成推迟到第一次用，不拖慢启动。
