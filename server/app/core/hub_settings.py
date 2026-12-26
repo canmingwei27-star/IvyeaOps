@@ -338,7 +338,7 @@ def _path() -> Path:
     return settings.data_dir / "hub_settings.json"
 
 
-def _read_file() -> Dict[str, Any]:
+def _read_local_document() -> Dict[str, Any]:
     p = _path()
     if not p.is_file():
         return {}
@@ -346,11 +346,17 @@ def _read_file() -> Dict[str, Any]:
         raw = json.loads(p.read_text("utf-8"))
     except Exception:
         return {}
-    # 凭据在盘上是密文（见 core/secrets 的说明）。解密收口在这里，是因为
-    # load() 和 get() 都走它 —— 放到上层去解，漏一条路径就是一处明文泄漏。
-    # 没有 enc:v1: 前缀的值原样返回，老装机的明文配置照常能用。
-    from app.core import secrets as _secrets
-    return _secrets.decrypt_mapping(raw)
+    return raw
+
+
+def _read_file() -> Dict[str, Any]:
+    from app.core import mysql_json, secrets
+
+    if mysql_json.enabled():
+        raw = mysql_json.read("hub_settings", _read_local_document)
+    else:
+        raw = _read_local_document()
+    return secrets.decrypt_mapping(raw)
 
 
 def load() -> Dict[str, Any]:
@@ -394,20 +400,23 @@ def get(key: str, default: Any = None) -> Any:
 
 def save(updates: Dict[str, Any]) -> Dict[str, Any]:
     """Merge updates and atomically persist; returns full settings."""
-    current = load()
-    for k, v in updates.items():
-        if k in _DEFAULTS:
-            current[k] = v
-    p = _path()
-    tmp = p.with_suffix(".json.tmp")
-    # 落盘前把凭据字段加密。注意返回给调用方的仍然是**明文** current ——
-    # 保存后前端要回显、runner 配置同步要用真值。
-    from app.core import secrets as _secrets
-    # 下线的键不给读也不收写，但**原样留着**：回退到旧版本还要用
-    kept = {k: v for k, v in _read_file().items() if k in RETIRED}
-    on_disk = _secrets.encrypt_mapping({**kept, **current})
-    tmp.write_text(json.dumps(on_disk, ensure_ascii=False, indent=2), "utf-8")
-    tmp.replace(p)
+    from app.core import mysql_json, secrets
+
+    def merge(raw):
+        stored = secrets.decrypt_mapping(raw)
+        current = {**_DEFAULTS, **{k: v for k, v in stored.items() if k in _DEFAULTS}}
+        current.update({k: v for k, v in updates.items() if k in _DEFAULTS})
+        kept = {k: v for k, v in stored.items() if k in RETIRED}
+        return secrets.encrypt_mapping({**kept, **current}), current
+
+    if mysql_json.enabled():
+        current = mysql_json.update("hub_settings", _read_local_document, merge)
+    else:
+        on_disk, current = merge(_read_local_document())
+        p = _path()
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(on_disk, ensure_ascii=False, indent=2), "utf-8")
+        tmp.replace(p)
     # 只记**改了哪些键**，不记值 —— 值里全是凭据，留痕的目的是"谁改了什么设置"，
     # 不是把密钥抄一份到审计库里。
     from app.core import audit as _audit

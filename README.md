@@ -125,6 +125,8 @@ curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/IvyeaOps/main/scr
 
 ## 二次开发
 
+复用现有 MySQL 实例的数据库布局与迁移范围见 [MySQL 迁移](docs/MYSQL-MIGRATION.md)。
+
 后端 FastAPI（Python），前端 React + Vite（TypeScript），后端直接托管前端构建产物。
 前后端按板块拆分，路由、服务、页面一一对应，新增一个板块就是加一组这三样再挂到导航上。
 功能分组和前后端代码入口见[功能模块目录](docs/FEATURE-MODULES.md)。目录结构与开发约定见 [`AGENTS.md`](AGENTS.md) 和 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
