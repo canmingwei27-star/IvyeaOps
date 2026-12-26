@@ -16,7 +16,6 @@ import { listingRoutes } from "./features/listing/routes";
 import { agentsRoutes } from "./features/agents/routes";
 import { capabilitiesRoutes } from "./features/capabilities/routes";
 import { workbenchRoutes } from "./features/workbench/routes";
-import { warehouseRoutes } from "./features/warehouse/routes";
 import { landingPath } from "./lib/navRegistry";
 import { me } from "./api/client";
 import { getSetupStatus, type SetupChecks } from "./api/setup";
@@ -163,6 +162,15 @@ function SkillHubRedirect() {
   return <Navigate to={`/capabilities?${to}`} replace />;
 }
 
+function RetiredDashboardRedirect() {
+  const { role } = useAuth();
+  const { search } = useLocation();
+  const tab = new URLSearchParams(search).get("tab") || "";
+  const storeTabs = ["ads", "profit", "inventory", "promo", "tickets", "suggest"];
+  const target = role === "admin" && storeTabs.includes(tab) ? "/store" + search : "/workbench";
+  return <Navigate to={target} replace />;
+}
+
 /** `/skill/...` → 能力市场「技能 → 管理」。browse 的 ?name= 原样带过去。 */
 function SchedulesRedirect() {
   const { search } = useLocation();
@@ -207,9 +215,6 @@ export default function App() {
               </RequireAuth>
             }
           >
-            {/* "/" 只做落地分流：新外壳去任务台，经典外壳照旧进运营驾驶舱。
-                驾驶舱本身搬到 /dashboard，两套外壳都能稳定链过去，老书签落到
-                "/" 也还是会被送到该去的地方。 */}
             <Route index element={<Navigate to={landingPath()} replace />} />
             {systemRoutes}
             {commerceRoutes}
@@ -218,7 +223,8 @@ export default function App() {
             {agentsRoutes}
             {capabilitiesRoutes}
             {workbenchRoutes}
-            {warehouseRoutes}
+            <Route path="dashboard" element={<RetiredDashboardRedirect />} />
+            <Route path="warehouse" element={<Navigate to="/hub-settings#market-gateway" replace />} />
             {/* 社区市场已并入「能力市场」的第一个 tab。这条老路径保留，
                 指过去即可 —— 已经发出去的链接不该 404。 */}
             <Route path="community-market"
@@ -231,8 +237,8 @@ export default function App() {
             <Route path="skill/*" element={<SkillStudioRedirect />} />
             {/* 资讯 / 头程比价已下线（90 天几乎无人使用，资讯 08-27 后再没更新）。
                 老书签不 404，送回驾驶舱。 */}
-            <Route path="news" element={<Navigate to="/dashboard" replace />} />
-            <Route path="freight" element={<Navigate to="/dashboard" replace />} />
+            <Route path="news" element={<Navigate to="/workbench" replace />} />
+            <Route path="freight" element={<Navigate to="/workbench" replace />} />
             {/* AI 问答 / AI 生图已并入任务台：问答就是任务台不带工具的那一档，
                 作图由任务台的 image_generate 工具直接调同一条链路。老书签和老会话
                 链接不能 404，一律接回任务台。 */}

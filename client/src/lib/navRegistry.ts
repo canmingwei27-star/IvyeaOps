@@ -113,25 +113,14 @@ export const BOARDS: BoardEntry[] = [
     pathLabel: "~/经营分析", admin: true, ready: true,
   },
   {
-    to: "/dashboard", icon: "home", label: "市场看板", desc: "大盘、关键词、竞品", group: "tools", legacySection: "运营",
-    pathLabel: "~/市场看板", ready: true,
-    // 原「领星 ERP」板块的场景芯片。板块并进来了，芯片就得跟过来 ——
-    // sceneChips() 是从这张表派生的，跟着板块一起删掉的话，任务台首页会
-    // 静默少一个入口，而且没有任何地方会报错。
-    scene: {
-      icon: "ad-waste", label: "广告浪费诊断",
-      prompt: "拉一下最近 7 天的领星广告大盘，找出高花费零转化的低效项并给出可执行的调整方案。",
-    },
-  },
-  {
-    to: "/warehouse", icon: "warehouse", label: "本机数据仓", desc: "查 ASIN、关键词和领星店铺商品", group: "tools", legacySection: "运营",
-    pathLabel: "~/本机数据仓", ready: true,
-  },
-  {
     // 我的店铺：原驾驶舱的经营侧（领星）。只有管理员 —— 广告看板能发起会改线上
     // 投放的调整，后端 /api/cockpit 与 /api/lingxing 也有真闸。
     to: "/store", icon: "store", label: "我的店铺", desc: "领星账号查库存与销量，API 看广告、利润和工单", group: "tools", legacySection: "运营",
     pathLabel: "~/我的店铺", admin: true, ready: true,
+    scene: {
+      icon: "ad-waste", label: "广告浪费诊断",
+      prompt: "拉一下最近 7 天的领星广告大盘，找出高花费零转化的低效项并给出可执行的调整方案。",
+    },
   },
   {
     to: "/market", icon: "market", label: "市场调研", desc: "词和 ASIN 的调研", group: "tools", legacySection: "运营",

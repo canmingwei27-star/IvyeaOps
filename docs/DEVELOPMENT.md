@@ -7,7 +7,7 @@
 | 工作台、侧栏和布局 | `client/src/features/workbench/`、`client/src/layouts/MainLayout.tsx`、`client/src/lib/navRegistry.ts` | [模块目录](FEATURE-MODULES.md) |
 | 登录、权限、系统配置 | `client/src/features/system/`、`server/app/features/system/`、`server/app/core/security.py` | [配置](CONFIG.md) |
 | 店铺、广告、经营分析 | `server/app/features/commerce/`、`server/app/services/commerce/`、`server/app/services/bi/` | [广告规则](AD-RULES.md) |
-| 领星、赛狐和数据仓 | `server/app/services/lingxing_mcp.py`、`server/app/services/data_gateway/`、`client/src/pages/workbench/settings/CustomDataSources.tsx` | [ERP MCP](ERP-MCP.md) · [数据网关](DATA-GATEWAY.md) |
+| 领星、赛狐和共享取数 | `server/app/services/lingxing_mcp.py`、`server/app/services/data_gateway/`、`client/src/pages/workbench/settings/CustomDataSources.tsx` | [ERP MCP](ERP-MCP.md) · [数据网关](DATA-GATEWAY.md) |
 | 市场、选品和报告 | `server/app/features/research/`、`server/app/services/selection/`、`server/app/services/insight/` | [模块目录](FEATURE-MODULES.md) |
 | Listing 和图片 | `client/src/pages/workbench/listing/`、`server/app/features/listing/`、`server/app/services/listing/` | [使用手册](USAGE.md) |
 | 任务台、Bot 和自动化 | `client/src/features/agents/`、`server/app/features/agents/`、`server/app/services/bots/` | [数字员工](DIGITAL-EMPLOYEES.md) |

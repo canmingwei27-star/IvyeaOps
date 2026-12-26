@@ -77,7 +77,7 @@ export default function ToolsOverlay({ open, onClose, anchor, visibility }: Tool
       }
       if (k.status === "fulfilled") for (const x of k.value) {
         hits.push({ key: `kw:${x.id}`, group: "关键词", icon: "analysis", label: x.keyword,
-          sub: `监控中 · ${x.marketplace}`, to: "/dashboard?tab=keyword" });
+          sub: `监控中 · ${x.marketplace}`, to: "/keywords" });
       }
       if (l.status === "fulfilled") for (const x of l.value) {
         hits.push({ key: `lp:${x.id}`, group: "Listing 项目", icon: "listing", label: x.title || x.asin,

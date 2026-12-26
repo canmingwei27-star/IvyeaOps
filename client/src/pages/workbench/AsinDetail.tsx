@@ -176,7 +176,7 @@ export default function AsinDetail() {
       <section className="dsx-card adx-hero">
         <Thumb image={latest.image ? String(latest.image) : null} size={96} label={title} />
         <div className="adx-hero-main">
-          <div className="adx-crumb"><Link to={watch?.kind === "own" ? "/dashboard?tab=own" : "/dashboard?tab=competitor"}>市场看板</Link><span>/</span>ASIN</div>
+          <div className="adx-crumb"><Link to="/market">市场调研</Link><span>/</span>ASIN</div>
           <h1 className="adx-title" title={title}>{title}</h1>
           <div className="adx-meta">
             {watch && <Pill tone={watch.kind === "own" ? "brand" : "info"}>{watch.kind === "own" ? "自有" : "竞品"}</Pill>}

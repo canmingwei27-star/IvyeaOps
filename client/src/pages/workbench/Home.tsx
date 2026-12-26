@@ -187,7 +187,7 @@ function OpsActions({ tab, adsSeg, onOpenConfig }: { tab: HomeTab; adsSeg: AdsSe
           options={groupedStoreOptions(sellers, (x) => String(x.sid))} />
       )}
       <StoreSource web={!!o.warehouse} />
-      {o.warehouse ? <Link className="dsx-btn" to="/warehouse?tab=connect&type=lingxing_item">管理领星账号</Link> :
+      {o.warehouse ? <Link className="dsx-btn" to="/hub-settings#market-gateway">管理领星账号</Link> :
         <Button icon="lingxing" onClick={onOpenConfig} title="数据浏览 / 审计 / 配置">领星工具</Button>}
     </div>
   );
@@ -344,7 +344,7 @@ export default function Home() {
 export function Store() {
   const { role } = useAuth();
   const redirect = useWrongSideRedirect("ops");
-  if (role !== "admin") return <Navigate to="/dashboard" replace />;
+  if (role !== "admin") return <Navigate to="/workbench" replace />;
   if (redirect) return <Navigate to={redirect} replace />;
   return <ToastProvider><StoreLanding /></ToastProvider>;
 }

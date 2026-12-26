@@ -970,9 +970,9 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
         } />
 
       <ConnectionCenter vals={vals} set={set} save={save} isAdmin={isAdmin} focus={target} />
-      {isAdmin && <div className="hsf-list"><Fold id="market-gateway" title="本机数据仓" defaultOpen={at("market-gateway") || at("market-warehouse")}
+      {isAdmin && <div className="hsf-list"><Fold id="market-gateway" title="数据源与缓存" defaultOpen={at("market-gateway") || at("market-warehouse")}
         summary="查销量、关键词和店铺库存 · 管理已连接的账号">
-        <Suspense fallback={<div className="skeleton line lg" />}><DataGateway initialRecords={at("market-warehouse")} /></Suspense>
+        <Suspense fallback={<div className="skeleton line lg" />}><DataGateway initialConnect={at("market-gateway")} initialRecords={at("market-warehouse")} /></Suspense>
       </Fold></div>}
 
       {/* 各家智能体自己的设置（IvyeaAgent 的模型 / 服务 / 订阅登录…）：一家一张卡，卡头写它在不在用。

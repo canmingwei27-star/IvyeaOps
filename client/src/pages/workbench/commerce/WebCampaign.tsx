@@ -62,7 +62,7 @@ export default function WebCampaign({job,version=0}:{job?:string;version?:number
   return <Card title="通过领星创建 SP 广告" desc="每组独立核对预算和投放商品。工单预览不会产生广告费用。">
     {error&&<Notice tone="bad">{error}</Notice>}
     {!data||!source||!plan?error?<Button onClick={()=>bump(x=>x+1)}>重试读取</Button>:<Skeleton rows={3}/>:
-      !data.enabled||!data.account.enabled||!data.account.builtin?<p>请先<Link to="/warehouse?tab=connect&type=lingxing_item">在本机数据仓登录领星</Link>并授权查看店铺。</p>:
+      !data.enabled||!data.account.enabled||!data.account.builtin?<p>请先<Link to="/hub-settings#market-gateway">在系统配置登录领星</Link>并授权查看店铺。</p>:
       <div className="wop">
         <div className="wop-head"><span>{source.site&&source.site+" 站 · "}{plans.length} 个活动 · 已填日预算 {total.toFixed(2)} {currency}</span>
           <span>待补预算 {plans.filter(p=>!Number(p.budget)).length} 个 · 报告否定词 {source.negatives.length} 条</span></div>

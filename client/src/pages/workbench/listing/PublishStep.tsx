@@ -150,7 +150,7 @@ export default function PublishStep({ id, onStatus }: {id: string; onStatus: (st
         <button className={"dsx-btn sm"+(useLocal?" primary":"")} type="button" onClick={()=>{chooseLocal(true);set({})}}>本机账号 · 领星</button>
         <button className={"dsx-btn sm"+(!useLocal?" primary":"")} type="button" onClick={()=>{chooseLocal(false);set({})}}>SP-API / 电脑</button>
         {useLocal&&warehouse?.account.enabled&&<WarehouseRefresh scope="listing" revision={warehouse.account.rev} reload={()=>bump(x=>x+1)}/>}
-        {useLocal&&warehouse&&!warehouse.account.enabled&&<Link to="/warehouse?tab=connect&type=lingxing_item">登录领星</Link>}
+        {useLocal&&warehouse&&!warehouse.account.enabled&&<Link to="/hub-settings#market-gateway">登录领星</Link>}
       </div>}
       <p className="cmx-sub">只使用你选定的文案与成图。项目参考 ASIN 不会作为商品标识提交。</p>
       <fieldset disabled={!!busy}>
