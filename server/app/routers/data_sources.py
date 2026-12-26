@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from app.services.data_gateway import cache, downloads, member, refresh, routing, service as gateway, shop as store_item, signin
 from app.core.errors import ServiceError
-from . import warehouse_operations
+from app.services.data_gateway import sprite_terms
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
@@ -32,7 +32,6 @@ from app.services.data_source_config import (
 from app.services import data_source_config as _svc
 
 router = APIRouter()
-router.include_router(warehouse_operations.router)
 
 
 
@@ -193,6 +192,22 @@ class Retention(BaseModel):
 def browser_limit(source: str):
     member.registered(source)
     raise ServiceError(410, "工作台已取消每日访问上限，请刷新页面")
+
+
+class Terms(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    site: str
+    query: str
+    reverse: StrictBool
+    refresh: StrictBool = False
+
+
+@router.post("/data-sources/operations/terms")
+async def terms(body: Terms, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await sprite_terms.get(
+        member.permission(member.SPRITE), body.query, body.site, reverse=body.reverse, force=body.refresh
+    )
 
 
 class RefreshCommand(BaseModel):
