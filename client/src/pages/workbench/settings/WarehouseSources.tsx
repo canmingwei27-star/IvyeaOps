@@ -173,7 +173,7 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
         <div className="cmx-row">
           <button className="dsx-btn sm gw-bridge-tab" aria-expanded={extra==="rest:lingxing"} onClick={()=>setExtra(extra==="rest:lingxing"?"":"rest:lingxing")}>
             领星自建 API{state.bridge.enabled?" · 已连接":""}</button>
-          <button className="dsx-btn sm" aria-expanded={extra==="custom"} onClick={()=>setExtra(extra==="custom"?"":"custom")}>其他市场接口</button>
+          <button className="dsx-btn sm" aria-expanded={extra==="custom"} onClick={()=>setExtra(extra==="custom"?"":"custom")}>自定义数据源 · 赛狐 MCP</button>
         </div>
       </section>
       {extra==="rest:lingxing" && <Bridge state={state.bridge} onSave={onSave}/>}

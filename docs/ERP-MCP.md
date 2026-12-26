@@ -24,6 +24,8 @@
 
 ## 赛狐
 
-在 IvyeaOps 的「系统配置 → 自定义数据源」添加来源并选择「赛狐 ERP」。预设使用 Streamable HTTP、`https://api-mcp.sellfox.com/mcp` 和 `X-MCP-Key`。在赛狐 ERP 的「AI → MCP」复制密钥，在表单填写后保存和探测。需要在具体业务页面使用时，根据工具目录配置该页面对应的数据能力。
+在 web1 打开「系统配置 → 数据源与缓存 → 连接 → 自定义数据源 · 赛狐 MCP」，点「添加数据源」并选择「赛狐 ERP」。预设使用 Streamable HTTP、`https://api-mcp.sellfox.com/mcp` 和 `X-MCP-Key`。在赛狐 ERP 的「AI → MCP」复制密钥，在表单填写后保存和探测。需要在具体业务页面使用时，根据工具目录配置该页面对应的数据能力。
 
 [赛狐官方 MCP 帮助](https://www.sellfox.com/help/features/sellfoxMCP)
+
+领星官方 MCP 的店铺列表自动通过只读工具 `get_my_sids` 获取。手动保存的店铺列表映射仍可优先使用。其他业务操作继续按各自的工具映射配置。

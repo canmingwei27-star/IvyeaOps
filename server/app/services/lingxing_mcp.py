@@ -47,6 +47,8 @@ def connection_hint(error: str) -> str:
 # Entries are associated with a credential revision so changing a key clears the status.
 _states = {}
 _catalogs = {}
+_SELLERS = "/erp/sc/data/seller/lists"
+_SELLERS_TOOL = "get_my_sids"
 
 
 def _state(account):
@@ -139,12 +141,14 @@ def _binding(operation):
         spec = bindings.get(operation) if isinstance(bindings, dict) else None
     except (TypeError, ValueError) as exc:
         raise LingXingMcpError("领星 MCP 工具映射必须是 JSON 对象") from exc
+    if spec is None and operation == _SELLERS:
+        return None
     if not isinstance(spec, dict) or not isinstance(spec.get("tool"), str) or not spec["tool"]:
         raise LingXingMcpError(f"领星 MCP 尚未绑定操作 {operation}")
     return spec
 
 
-def _unwrap(result, kind):
+def _unwrap(result, kind, *, dispatcher=False):
     if not isinstance(result, dict) or result.get("isError"):
         raise LingXingMcpError("领星 MCP 工具返回错误或结果无效")
     value = result.get("structuredContent")
@@ -159,7 +163,10 @@ def _unwrap(result, kind):
         except (TypeError, ValueError) as exc:
             raise LingXingMcpError("领星 MCP 工具结果不是 JSON") from exc
     if isinstance(value, dict) and ("code" in value or "success" in value):
-        if value.get("success") is False or ("code" in value and str(value["code"]) not in {"0", "200"}):
+        code = str(value.get("code"))
+        success = value.get("success")
+        valid_code = code in {"0", "200"} or (dispatcher and code == "1" and success is True)
+        if success is False or ("code" in value and not valid_code):
             raise LingXingMcpError("领星 MCP 返回业务失败状态")
         if kind == "write" and value.get("success") is not True and "code" not in value:
             raise LingXingMcpError("领星 MCP 未确认写入结果，请核对领星后台")
@@ -171,11 +178,41 @@ def _unwrap(result, kind):
     raise LingXingMcpError("领星 MCP 查询结果不是列表或对象")
 
 
+async def _seller_list(session, tools, args):
+    names = {tool.get("name") for tool in tools}
+    if not {"search", "action"}.issubset(names):
+        raise LingXingMcpError(f"领星 MCP 尚未绑定操作 {_SELLERS}")
+    if args:
+        raise LingXingMcpError("领星 MCP 店铺列表不接受筛选参数")
+    description = _unwrap(await session.call_tool("search", {"toolId": _SELLERS_TOOL}),
+                          "read", dispatcher=True).get("data")
+    if not isinstance(description, dict) or description.get("toolId") != _SELLERS_TOOL or description.get("toolType") != "read":
+        raise LingXingMcpError("领星 MCP 未开放只读店铺列表")
+    schema = description.get("inputSchema")
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        raise LingXingMcpError("领星 MCP 店铺列表缺少有效的参数契约")
+    try:
+        validate({}, schema)
+    except (ValidationError, SchemaError) as exc:
+        raise LingXingMcpError("领星 MCP 店铺列表参数契约已变更") from exc
+    payload = _unwrap(await session.call_tool("action", {"toolId": _SELLERS_TOOL, "params": {}}),
+                      "read", dispatcher=True).get("data")
+    if not isinstance(payload, dict) or str(payload.get("code")) != "1":
+        raise LingXingMcpError("领星 MCP 店铺列表返回业务失败状态")
+    rows = payload.get("list")
+    if not isinstance(rows, list) or any(
+        not isinstance(row, dict) or isinstance(row.get("id"), bool)
+        or not str(row.get("id")).isdigit() for row in rows
+    ):
+        raise LingXingMcpError("领星 MCP 店铺列表缺少有效的店铺编号")
+    return {"code": 0, "data": [{**row, "sid": int(row["id"])} for row in rows]}
+
+
 async def call(operation, params, *, acct, kind):
     from app.services import lingxing_service as gw
 
     binding = _binding(operation)
-    mapping = binding.get("arguments", {})
+    mapping = binding.get("arguments", {}) if binding else {}
     if (not isinstance(mapping, dict)
             or any(not isinstance(key, str) or not key for key in mapping.values())):
         raise LingXingMcpError("领星 MCP 参数映射必须为字段名到字段名的对象")
@@ -191,26 +228,31 @@ async def call(operation, params, *, acct, kind):
             else:
                 tools = await session.list_tools()
                 _catalogs[acct.id] = (revision, time.monotonic() + 120, tools)
-            tool = next((t for t in tools if t.get("name") == binding["tool"]), None)
-            if tool is None:
-                raise LingXingMcpError(f"领星 MCP 未开放 {binding['tool']}")
-            annotations = tool.get("annotations")
-            read_only = annotations.get("readOnlyHint") if isinstance(annotations, dict) else None
-            tool_kind = gw.classify_tool(binding["tool"])
-            if kind == "read" and not (tool_kind != "write" and (
-                read_only is True or (read_only is not False and tool_kind == "read")
-            )):
-                raise LingXingMcpError("绑定的领星 MCP 工具无法确认是只读操作")
-            if kind == "write" and (read_only is True or tool_kind != "write"):
-                raise LingXingMcpError("绑定的领星 MCP 工具无法确认是写操作")
-            schema = tool.get("inputSchema")
-            if not isinstance(schema, dict) or schema.get("type") != "object":
-                raise LingXingMcpError("领星 MCP 工具缺少有效的参数契约")
-            try:
-                validate(arguments, schema)
-            except (ValidationError, SchemaError) as exc:
-                raise LingXingMcpError("领星 MCP 工具参数与当前绑定不匹配") from exc
-            result = _unwrap(await session.call_tool(binding["tool"], arguments), kind)
+            if binding is None:
+                if kind != "read":
+                    raise LingXingMcpError("领星 MCP 店铺列表仅允许读取")
+                result = await _seller_list(session, tools, arguments)
+            else:
+                tool = next((t for t in tools if t.get("name") == binding["tool"]), None)
+                if tool is None:
+                    raise LingXingMcpError(f"领星 MCP 未开放 {binding['tool']}")
+                annotations = tool.get("annotations")
+                read_only = annotations.get("readOnlyHint") if isinstance(annotations, dict) else None
+                tool_kind = gw.classify_tool(binding["tool"])
+                if kind == "read" and not (tool_kind != "write" and (
+                    read_only is True or (read_only is not False and tool_kind == "read")
+                )):
+                    raise LingXingMcpError("绑定的领星 MCP 工具无法确认是只读操作")
+                if kind == "write" and (read_only is True or tool_kind != "write"):
+                    raise LingXingMcpError("绑定的领星 MCP 工具无法确认是写操作")
+                schema = tool.get("inputSchema")
+                if not isinstance(schema, dict) or schema.get("type") != "object":
+                    raise LingXingMcpError("领星 MCP 工具缺少有效的参数契约")
+                try:
+                    validate(arguments, schema)
+                except (ValidationError, SchemaError) as exc:
+                    raise LingXingMcpError("领星 MCP 工具参数与当前绑定不匹配") from exc
+                result = _unwrap(await session.call_tool(binding["tool"], arguments), kind)
     except gw.LingXingError as exc:
         _mark(acct, str(exc))
         raise LingXingMcpError(str(exc)) from exc
