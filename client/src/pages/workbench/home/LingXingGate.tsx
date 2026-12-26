@@ -44,7 +44,7 @@ export default function LingXingGate({ error }: { error: string }) {
   return (
     <Card>
       <EmptyState icon="lingxing" title="还没接上领星"
-        desc="促销日历和广告看板读的是你自己店铺的经营数据，需要先填领星 OpenAPI 凭证并打开数据总开关。配好之后回到这里点「刷新」；想让它打开就有数，在同一页把「驾驶舱预热」也打开。"
+        desc="先连接领星 MCP、配置业务工具映射并启用数据。配置完成后可刷新促销日历和广告看板，也可以启用驾驶舱预热。"
         action={<Button kind="primary" onClick={() => navigate("/store?panel=config")}>去配置领星</Button>} />
     </Card>
   );

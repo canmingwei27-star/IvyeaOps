@@ -1,9 +1,9 @@
 """领星 read-data layer: a config-driven dataset registry + local cache.
 
 The 浏览/分析 panels are driven by :data:`READ_DATASETS` — each entry maps a
-friendly dataset key to a real OpenAPI read route, its parameter schema (for the
+friendly dataset key to an internal operation identifier, its parameter schema (for the
 UI form), and the columns worth showing. Fetches go through the gateway
-(:func:`lingxing_service.call_openapi_read`, so master-switch + rate-limit +
+(:func:`lingxing_service.call_operation_read`, so master-switch + rate-limit +
 audit all apply) and are cached in ``lingxing_cache`` to respect the API rate
 limit and make repeat views instant.
 
@@ -249,7 +249,7 @@ READ_DATASETS: Dict[str, Dict[str, Any]] = {
         "manage", "管理促销", "/basicOpen/promotionalActivities/manage/list",
         extra_columns=[_col("promotion_type", "类型"), _col("product_quantity", "商品数")],
         hint="管理促销。注意路由里的 manage 是业务名词不是动词 —— 读写判定见 "
-             "lingxing_openapi.classify_route 的注释。",
+             "lingxing_mcp.classify_route 的注释。",
     ),
     "promo_vip_discount": _promo_dataset(
         "vip_discount", "会员/Prime 折扣", "/basicOpen/promotionalActivities/vipDiscount/list",
@@ -302,7 +302,7 @@ def catalog() -> List[Dict[str, Any]]:
         out.append({
             "key": key, "label": d["label"], "group": d.get("group", ""),
             "params": d.get("params", []), "columns": d.get("columns", []),
-            "hint": d.get("hint", ""), "method": d["method"],
+            "hint": d.get("hint", ""), "method": d["method"], "operation": d["route"],
         })
     return out
 
@@ -488,7 +488,7 @@ async def fetch_dataset(dataset: str, params: Optional[Dict[str, Any]] = None, *
                     "count": len(rows) if isinstance(rows, list) else None,
                     "synced_at": hit["synced_at"], "cached": True, "params": resolved}
 
-    payload = await _gw.call_openapi_read(spec["route"], resolved,
+    payload = await _gw.call_operation_read(spec["route"], resolved,
                                           method=spec["method"], caller=caller)
     synced_at = _cache_put(dataset, ph, resolved, payload)
     rows = _extract_rows(payload)

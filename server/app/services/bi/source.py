@@ -91,7 +91,7 @@ async def fetch_store_day(sid: int, day: str, currency: str) -> List[Dict[str, A
         }
         if currency in ("CNY", "USD"):
             params["currency_code"] = currency
-        payload = await _gw.call_openapi_read(ROUTE, params, method="POST", caller="bi")
+        payload = await _gw.call_operation_read(ROUTE, params, method="POST", caller="bi")
         rows = extract_list(payload)
         for r in rows:
             n = normalize_row(r)

@@ -152,7 +152,7 @@ def _connection_notes():
     lx = lingxing_service.status()
     if not lx["master_enabled"]:
         yield "领星 · 数据总开关已关"
-    elif not lx["openapi_configured"]:
+    elif not lx["mcp_configured"]:
         yield "领星 · 未配置开放接口"
     elif lx["connection"].get("ok") is None:
         yield "领星 · 本次启动后尚未验证连接"

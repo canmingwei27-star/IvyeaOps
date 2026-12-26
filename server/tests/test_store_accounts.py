@@ -16,7 +16,7 @@ import pytest
 
 from app.core import hub_settings
 from app.services import lingxing_data as lxd
-from app.services import lingxing_openapi as lo
+from app.services import lingxing_mcp as lo
 from app.services import lingxing_service as lx
 from app.services import store_accounts as sa
 
@@ -25,16 +25,14 @@ from app.services import store_accounts as sa
 def _isolated(tmp_path, monkeypatch):
     from app.core.config import settings
     monkeypatch.setattr(settings, "data_dir", tmp_path)
-    hub_settings.save({"lingxing_openapi_appid": "main-app", "lingxing_openapi_secret": "main-sec",
+    hub_settings.save({"lingxing_mcp_key": "main-sec",
                        "lingxing_enabled": True})
-    lo._conn_states.clear()
-    lo._conn_states[sa.PRIMARY_ID] = lo._conn_state
-    lo._conn_state.update(ok=None, error="", checked_at=0.0)
+    lo._states.clear()
     yield tmp_path
 
 
-def _add(name="二号公司", appid="app-2", secret="sec-2"):
-    return sa.upsert({"name": name, "appid": appid, "secret": secret})
+def _add(name="二号公司", secret="sec-2"):
+    return sa.upsert({"name": name, "mcp_key": secret})
 
 
 # ── 号段换算 ────────────────────────────────────────────────────────────────
@@ -97,40 +95,40 @@ def test_secret_is_encrypted_on_disk_and_hidden_from_ui(_isolated):
     assert "very-secret-value-123" not in disk
     assert "lingxing_accounts" not in hub_settings.visible()
     pub = sa.extras()[0].public()
-    assert "secret" not in pub and pub["has_secret"] is True
-    assert sa.extras()[0].secret == "very-secret-value-123"
+    assert "mcp_key" not in pub and pub["has_secret"] is True
+    assert sa.extras()[0].mcp_key == "very-secret-value-123"
 
 
 def test_validation_messages():
-    with pytest.raises(sa.AccountError, match="主账号"):
-        sa.upsert({"name": "x", "appid": "main-app", "secret": "s"})
+    with pytest.raises(sa.AccountError, match="已经添加过"):
+        sa.upsert({"name": "x", "mcp_key": "main-sec"})
     _add()
     with pytest.raises(sa.AccountError, match="已经添加过"):
-        sa.upsert({"name": "y", "appid": "app-2", "secret": "s"})
+        sa.upsert({"name": "y", "mcp_key": "sec-2"})
     with pytest.raises(sa.AccountError, match="https"):
-        sa.upsert({"name": "y", "appid": "a3", "secret": "s", "host": "http://x"})
-    with pytest.raises(sa.AccountError, match="AppSecret"):
-        sa.upsert({"name": "y", "appid": "a3"})
+        sa.upsert({"name": "y", "mcp_key": "third", "host": "http://x"})
+    with pytest.raises(sa.AccountError, match="MCP 密钥"):
+        sa.upsert({"name": "y"})
 
 
 def test_edit_keeps_secret_when_left_blank():
     a = _add(secret="keep-me")
-    sa.upsert({"id": a.id, "name": "改名", "appid": "app-2", "secret": ""})
+    sa.upsert({"id": a.id, "name": "改名", "mcp_key": ""})
     got = sa.by_id(a.id)
-    assert got.name == "改名" and got.secret == "keep-me" and got.index == a.index
+    assert got.name == "改名" and got.mcp_key == "keep-me" and got.index == a.index
 
 
 def test_deleted_index_is_never_reused():
     a = _add()
     assert sa.remove(a.id)
-    b = _add(name="三号", appid="app-3")
+    b = _add(name="三号", secret="third")
     assert b.index == 2
 
 
 def test_disabled_account_is_not_active():
     a = _add()
     assert sa.is_multi()
-    sa.upsert({"id": a.id, "name": a.name, "appid": a.appid, "enabled": False})
+    sa.upsert({"id": a.id, "name": a.name, "enabled": False})
     assert not sa.is_multi() and [x.id for x in sa.active()] == ["main"]
 
 
@@ -140,7 +138,7 @@ def test_disabled_account_is_not_active():
 def fake_call(monkeypatch):
     calls = []
 
-    async def call(route, params=None, *, method="POST", acct=None):
+    async def call(route, params=None, *, acct, kind):
         calls.append((acct.id if acct else "main", route, dict(params or {})))
         if route.endswith("seller/lists"):
             return {"code": 0, "data": [{"sid": 10 + (acct.index if acct else 0), "name": "欧洲-UK"}]}
@@ -148,19 +146,18 @@ def fake_call(monkeypatch):
 
     monkeypatch.setattr(lo, "call", call)
     monkeypatch.setattr(lx, "_audit", lambda *a, **k: None)
-    lx._openapi_limiter._min = 0.0
     return calls
 
 
 def test_single_account_gateway_is_unchanged(fake_call):
-    res = asyncio.run(lx.call_openapi("/erp/sc/data/seller/lists", {}, method="GET"))
+    res = asyncio.run(lx.call_operation("/erp/sc/data/seller/lists", {}, method="GET"))
     assert res == {"code": 0, "data": [{"sid": 10, "name": "欧洲-UK"}]}
     assert [c[0] for c in fake_call] == ["main"]
 
 
 def test_sellers_fan_out_merged_and_tagged(fake_call):
     b = _add()
-    res = asyncio.run(lx.call_openapi("/erp/sc/data/seller/lists", {}, method="GET"))
+    res = asyncio.run(lx.call_operation("/erp/sc/data/seller/lists", {}, method="GET"))
     sids = [r["sid"] for r in res["data"]]
     assert sids == [10, 100_000_011]
     assert [r["erp_account"] for r in res["data"]] == ["main", b.id]
@@ -168,7 +165,7 @@ def test_sellers_fan_out_merged_and_tagged(fake_call):
 
 def test_sid_call_only_hits_owning_account(fake_call):
     b = _add()
-    res = asyncio.run(lx.call_openapi("/erp/sc/x", {"sids": [100_000_011]}))
+    res = asyncio.run(lx.call_operation("/erp/sc/x", {"sids": [100_000_011]}))
     assert fake_call == [(b.id, "/erp/sc/x", {"sids": [11]})]
     assert res["data"]["list"] == [{"sid": 100_000_011}]
 
@@ -177,13 +174,13 @@ def test_one_failing_account_does_not_blank_the_others(fake_call, monkeypatch):
     b = _add()
     real = lo.call
 
-    async def flaky(route, params=None, *, method="POST", acct=None):
+    async def flaky(route, params=None, *, acct, kind):
         if acct and acct.id == b.id:
-            raise lo.LingXingOpenAPIError("2001013 app authentication failed")
-        return await real(route, params, method=method, acct=acct)
+            raise lo.LingXingMcpError("2001013 app authentication failed")
+        return await real(route, params, acct=acct, kind=kind)
 
     monkeypatch.setattr(lo, "call", flaky)
-    res = asyncio.run(lx.call_openapi("/erp/sc/data/seller/lists", {}, method="GET"))
+    res = asyncio.run(lx.call_operation("/erp/sc/data/seller/lists", {}, method="GET"))
     assert [r["sid"] for r in res["data"]] == [10]
     assert "二号公司" in res["_account_errors"][0]
 
@@ -191,9 +188,10 @@ def test_one_failing_account_does_not_blank_the_others(fake_call, monkeypatch):
 def test_cross_account_write_is_refused(fake_call, monkeypatch):
     _add()
     monkeypatch.setattr(lx, "is_operate_active", lambda: True)
+    monkeypatch.setattr(lo, "is_writable", lambda r: True)
     monkeypatch.setattr(lo, "classify_route", lambda r: "write")
     with pytest.raises(lx.LingXingError, match="两个领星账号"):
-        asyncio.run(lx.call_openapi("/erp/sc/w", {"sids": [1, 100_000_002]}, allow_write=True))
+        asyncio.run(lx.call_operation("/erp/sc/w", {"sids": [1, 100_000_002]}, allow_write=True))
 
 
 # ── 缓存键 / 连接状态 ───────────────────────────────────────────────────────
@@ -208,19 +206,16 @@ def test_cache_key_unchanged_for_single_account_and_changes_with_accounts():
 
 def test_connection_state_aggregates_with_account_name():
     b = _add()
-    lo._mark_connection(True)
-    st_b = lo._state_of(b)
-    st_b.update(ok=False, error="2001013 bad", checked_at=1.0)
+    lo._mark(sa.primary())
+    lo._mark(b, "MCP HTTP 401")
     st = lo.connection_state()
-    assert st["ok"] is False and "二号公司" in st["error"] and "AppSecret" in st["hint"]
+    assert st["ok"] is False and "二号公司" in st["error"] and "MCP 密钥" in st["hint"]
     assert {x["id"] for x in st["accounts"]} == {"main", b.id}
 
 
-def test_token_files_are_per_account(_isolated):
+def test_mcp_connection_status_is_per_account():
     b = _add()
-    lo._save_token({"access_token": "A"})
-    lo._save_token({"access_token": "B"}, b)
-    assert lo._load_token()["access_token"] == "A"
-    assert lo._load_token(b)["access_token"] == "B"
-    assert (_isolated / "lingxing_token.json").exists()
-    assert (_isolated / f"lingxing_token.{b.id}.json").exists()
+    lo._mark(sa.primary())
+    lo._mark(b, "MCP HTTP 401")
+    assert lo.connection_state(sa.primary())["ok"]
+    assert lo.connection_state(b)["ok"] is False

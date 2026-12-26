@@ -46,7 +46,7 @@ async def status(source: Literal["api", "web"] = "api", revision: str = "") -> D
         raise HTTPException(422, "请核对经营数据来源")
     # 服务刚重启时连接状态是「未知」：页面会把「领星连不上」误当成「还没开启」。
     # 未知时就地探测一次（只换令牌，有缓存就不发请求），最多等 6 秒。
-    from app.services import lingxing_openapi as lo
+    from app.services import lingxing_mcp as lo
     from app.services import lingxing_service as lx
 
     if lo.is_configured() and lx.is_master_enabled() and lo.connection_state().get("ok") is None:

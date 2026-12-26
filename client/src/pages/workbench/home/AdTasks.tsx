@@ -21,7 +21,7 @@ export default function AdTasks({revision,onUpdated}:{revision:string;onUpdated:
   },[revision]);
   useEffect(()=>{void reload()},[reload]);
   async function act(t:Task,action:"done"|"cancelled"|"review"){
-    if(action==="review" && !await confirm({title:"转交线上复核",message:"将通过领星 API 核对店铺、SP 广告对象和最新金额，然后创建受控工单。复核通过后仍需人工确认执行。",confirmText:"核对并提交"}))return;
+    if(action==="review" && !await confirm({title:"转交线上复核",message:"将通过领星 MCP 核对店铺、SP 广告对象和最新金额，然后创建受控工单。复核通过后仍需人工确认执行。",confirmText:"核对并提交"}))return;
     lock(true);
     try{await updateTask(t.id,revision,action,notes[t.id]||"");await reload();onUpdated()}
     catch(e){fail(errText(e,"更新工单失败"))}

@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import { Suspense, useEffect, useState } from "react";
 import { lazyRetry } from "../../../lib/lazyRetry";
 import { getSettings, patchSettings, type HubSettings } from "../../../api/settings";
@@ -11,18 +10,6 @@ import { ConnStatusBar } from "./ConnStatus";
 const LingXingConfig = lazyRetry(() => import("../LingXingConfig"));
 const LingxingAccounts = lazyRetry(() => import("./LingxingAccounts"));
 
-/**
- * 领星连接：只问 AppID + AppSecret，点「连接」就真去读一次店铺列表。
- *
- * 两处用到同一个组件 —— 系统配置的「领星」连接卡、我的店铺里齿轮弹窗的「配置」页。
- * 以前那两处各一份表单（凭据填两处、测试按钮两处），改了一处另一处还显示旧值。
- *
- * 连上之后如果领星的数据总开关还关着，就顺手打开（只读）：用户来这里填凭据就是为了
- * 看到数据，连上了还要再去找一个「总开关」是第二个陷阱。只读开关不动任何店铺数据；
- * 写操作仍然另有开关、默认关。已经连着的老用户不经过这条路，开关状态不会被改。
- *
- * @param item / onItem 嵌在连接卡里时由外面传进来；单独用（我的店铺弹窗）时自己去取。
- */
 export default function LingxingPanel({ item, onItem }: {
   item?: ConnItem; onItem?: (it: ConnItem) => void;
 }) {
@@ -31,7 +18,7 @@ export default function LingxingPanel({ item, onItem }: {
   const setItem = (it: ConnItem) => { setOwn(it); onItem?.(it); };
 
   const [cfg, setCfg] = useState<Record<string, any> | null>(null);
-  const [appid, setAppid] = useState("");
+  const [url, setUrl] = useState("");
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -39,7 +26,7 @@ export default function LingxingPanel({ item, onItem }: {
   const loadCfg = async () => {
     const s = (await getSettings()).settings || {};
     setCfg(s);
-    setAppid(s.lingxing_openapi_appid || "");
+    setUrl(s.lingxing_mcp_url || "");
   };
   useEffect(() => {
     void loadCfg().catch((e) => setMsg({ ok: false, text: errText(e, "读取配置失败") }));
@@ -50,15 +37,14 @@ export default function LingxingPanel({ item, onItem }: {
     }
   }, []);
 
-  const hasSecret = !!cfg?.lingxing_openapi_secret;
+  const hasSecret = !!cfg?.lingxing_mcp_key;
 
   const connect = async () => {
-    if (!appid.trim()) { setMsg({ ok: false, text: "先填 AppID" }); return; }
-    if (!secret.trim() && !hasSecret) { setMsg({ ok: false, text: "先填 AppSecret" }); return; }
+    if (!secret.trim() && !hasSecret) { setMsg({ ok: false, text: "先填 MCP 密钥" }); return; }
     setBusy("connect"); setMsg(null);
     try {
-      const patch: Partial<HubSettings> = { lingxing_openapi_appid: appid.trim() };
-      if (secret.trim()) patch.lingxing_openapi_secret = secret.trim();
+      const patch: Partial<HubSettings> = { lingxing_mcp_url: url.trim() };
+      if (secret.trim()) patch.lingxing_mcp_key = secret.trim();
       await patchSettings(patch);
       setSecret("");
       let it = await checkConnection("lingxing", true);
@@ -87,22 +73,16 @@ export default function LingxingPanel({ item, onItem }: {
     <div className="cnx-form">
       {/* 嵌在连接卡里时，状态栏由卡片面板画；单独用的时候自己画一条 */}
       {!item && cur && <ConnStatusBar item={cur} busy={busy === "check"} onCheck={recheck} />}
-      <div className="cnx-actions">
-        <Link className="dsx-btn sm" to="/store?source=web">用本机账号登录领星</Link>
-        <span className="hs-hint">查商品库存、销量和售价，无需填写接口凭据。</span>
-      </div>
-      <strong>领星 API · 广告、利润和完整库存</strong>
+      <strong>领星 MCP</strong>
       <div className="hs-row2">
-        <Field label={<><Tag kind="req">必填</Tag>AppID</>}>
-          <TxtInput value={appid} onChange={setAppid} placeholder="领星开放接口的 AppID" />
+        <Field label="MCP 地址">
+          <TxtInput value={url} onChange={setUrl} placeholder="https://openmcp.lingxing.com/mcp-servers/lingxing-mcp" />
         </Field>
-        <Field label={<><Tag kind="req">必填</Tag>AppSecret</>}>
-          <SecretInput value={secret} onChange={setSecret} placeholder={hasSecret ? "已保存，留空不改" : "AppSecret"} />
+        <Field label={<><Tag kind="req">必填</Tag>MCP 密钥</>}>
+          <SecretInput value={secret} onChange={setSecret} placeholder={hasSecret ? "已保存，留空不改" : "X-Mcp-Key"} />
         </Field>
       </div>
-      <div className="hs-hint">
-        领星 ERP → 设置 → 开放接口 → 创建应用后拿到这两个值；同一页把本机公网 IP 加进白名单。
-      </div>
+      <div className="hs-hint">在领星 ERP 的 MCP 设置中获取密钥。连接后可在高级设置核对工具目录和配置工具映射。</div>
       <div className="cnx-actions">
         <button className="dsx-btn sm primary" type="button" onClick={connect} disabled={!!busy}>
           {busy === "connect" ? "连接中…" : "连接"}

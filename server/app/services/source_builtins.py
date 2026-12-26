@@ -45,8 +45,8 @@ BUILTINS: tuple[Builtin, ...] = (
             agent_server="sellersprite", managed=True, relay=True, market=True),
     Builtin("sif", "SIF", "关键词与流量补充数据", "MCP 密钥", key="sif_key",
             agent_server="sif_mcp", managed=True, market=True, custom_id="sif-mcp"),
-    Builtin("lingxing", "领星 ERP", "店铺、广告、利润数据（写操作另有开关）", "OpenAPI 应用凭证",
-            keys=("lingxing_mcp_key",), configured_by="app.services.lingxing_openapi:is_configured",
+    Builtin("lingxing", "领星 ERP", "店铺、广告、利润数据（写操作另有开关）", "MCP 密钥",
+            keys=("lingxing_mcp_key",), configured_by="app.services.lingxing_mcp:is_configured",
             agent_server="lingxing", conn="lingxing"),
     Builtin("amazon", "亚马逊官方 API", "店铺订单、库存、广告（实时）", "卖家授权", conn="amazon", agent_native=True),
 )

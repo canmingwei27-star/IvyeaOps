@@ -93,7 +93,7 @@ def test_bundle_never_contains_a_live_secret(tmp_path, monkeypatch):
 
     monkeypatch.setattr(hub_settings, "load",
                         lambda: {"deepseek_api_key": SECRET, "sorftime_key": SECRET,
-                                 "lingxing_openapi_secret": SECRET, "hermes_base_url": "http://x"})
+                                 "lingxing_mcp_key": SECRET, "hermes_base_url": "http://x"})
     payload = diagnostics.build_bundle(data_dir=tmp_path)
     assert SECRET.encode() not in payload
     for name, blob in _entries(payload).items():

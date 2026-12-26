@@ -62,7 +62,7 @@ export default function StoreSource({web = false}: {web?:boolean}) {
   const [params, setParams] = useSearchParams();
   return <div className="stp-source" role="group" aria-label="店铺数据来源">
     <Segmented<Source> value={web ? "web" : "api"} options={[
-      {value:"web",label:"本机账号"}, {value:"api",label:"领星 API"},
+      {value:"web",label:"本机账号"}, {value:"api",label:"领星 MCP"},
     ]} onChange={source => {
       rememberStoreSource(source);
       if ((source === "web") !== web) {

@@ -187,7 +187,7 @@ def test_feishu_uses_lark_domain(monkeypatch):
 
 
 def test_lingxing_live_state_overrides_older_cache(monkeypatch):
-    from app.services import lingxing_openapi as lo
+    from app.services import lingxing_mcp as lo
 
     monkeypatch.setattr(lo, "is_configured", lambda: True)
     conn._save_result("lingxing", {**conn._ok("已连接 · 3 个店铺 · 只读", stores=3), "checked_at": 100.0})

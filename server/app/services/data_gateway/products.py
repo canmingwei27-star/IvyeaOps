@@ -10,7 +10,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from app.core.errors import ServiceError
-from app.services import lingxing_openapi, lingxing_service, warehouse
+from app.services import lingxing_mcp, lingxing_service, warehouse
 from app.services.warehouse import policy, store
 
 from . import cache, member, routing, shop, site_browser, web_tables
@@ -65,7 +65,7 @@ def snapshot():
                 continue
         _current(rev)
     return {"account": account, "enabled": enabled, "days": days, "rows": rows, "sites": sorted(member.SITES),
-            "api_ready": lingxing_service.is_master_enabled() and lingxing_openapi.is_configured()}
+            "api_ready": lingxing_service.is_master_enabled() and lingxing_mcp.is_configured()}
 
 
 def items(rows, *, by_sku=False):

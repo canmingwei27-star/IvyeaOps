@@ -1956,7 +1956,7 @@ def test_ad_popup_sso_query_and_slow_pagination():
 def test_bi_web_routes_and_account_isolation(http, monkeypatch):
     from app.services.bi import sync as bi_sync, warehouse as bi_warehouse
     from app.services.data_gateway import performance, performance_grid, refresh
-    from app.services import lingxing_openapi
+    from app.services import lingxing_mcp
 
     monkeypatch.setattr(bi_sync, "currency", lambda: "CNY")
     rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
@@ -1964,7 +1964,7 @@ def test_bi_web_routes_and_account_isolation(http, monkeypatch):
     params = {"start":d,"end":d}
     bi_warehouse.replace_day(1, d, "CNY", [{"asin":ASIN, "amount":777}])
     assert http.get("/api/bi/overview", params=params).json()["totals"]["amount"] == 777
-    monkeypatch.setattr(lingxing_openapi, "is_configured", lambda:pytest.fail("网页不探测 API"))
+    monkeypatch.setattr(lingxing_mcp, "is_configured", lambda:pytest.fail("网页不探测 API"))
     web = dict(params, source="web", revision=rev)
 
     def get(name, **p):

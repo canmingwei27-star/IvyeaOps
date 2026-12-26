@@ -143,7 +143,7 @@ function PanelFallback({ what }: { what: string }) {
  * 有自己的店铺范围（可以看全部店铺），顶栏再放一个会让人以为两者联动。 */
 function useOpsState() {
   const { status, warehouse } = useLingXing();
-  const configured = !!status?.openapi_configured;
+  const configured = !!status?.mcp_configured;
   const enabled = !!status?.master_enabled;
   const writable = !!status?.operate_active;
   // 凭证填了、开关开了，不等于连得上。领星后台把 AppSecret 一重置，这里以前照样亮

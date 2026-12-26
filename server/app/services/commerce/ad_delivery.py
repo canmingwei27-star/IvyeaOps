@@ -6,7 +6,7 @@ import math
 import time
 
 from app.core.errors import ServiceError
-from app.services import lingxing_openapi as erp, lingxing_service as gw
+from app.services import lingxing_mcp as erp, lingxing_service as gw
 from app.services.desk import service as desk
 
 from . import ad_contract as op, channels, ledger
@@ -179,7 +179,7 @@ async def execute(ticket, route, body, rollback=False):
         except ServiceError as exc:
             raise gw.LingXingError(str(exc)) from None
     try:
-        result = await gw.call_openapi(route, body, method="POST", caller="operate-rollback" if rollback else "operate",
+        result = await gw.call_operation(route, body, method="POST", caller="operate-rollback" if rollback else "operate",
                                        allow_write=True)
     except gw.LingXingError as exc:
         channels.record("erp", intent["sid"], error=str(exc))
