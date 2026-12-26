@@ -7,7 +7,7 @@
 
 怎么做到下游一行不改
 --------------------
-全部领星调用都经过 ``lingxing_service.call_openapi`` 这一个口子，而领星的店铺都用 ``sid`` 标识。
+全部领星调用都经过 ``lingxing_service.call_operation`` 这一个口子，而领星的店铺都用 ``sid`` 标识。
 所以只要让**每个店铺在 ops 里有一个全局唯一的 sid**，网关就能凭 sid 找到它属于哪个账号：
 
 * 主账号（编号 0，就是「领星工具 → 配置」里那一套）：sid 原样不变 —— 老数据（经营分析数据仓、
@@ -41,7 +41,7 @@ SID_SPAN = 100_000_000
 SETTING_KEY = "lingxing_accounts"
 PRIMARY_ID = "main"
 PROVIDERS = ("lingxing",)
-DEFAULT_HOST = "https://openapi.lingxing.com"
+DEFAULT_HOST = "https://openmcp.lingxing.com/mcp-servers/lingxing-mcp"
 
 _lock = threading.Lock()
 
@@ -57,8 +57,7 @@ class Account:
     name: str
     provider: str
     host: str
-    appid: str
-    secret: str
+    mcp_key: str
     enabled: bool = True
 
     @property
@@ -67,13 +66,13 @@ class Account:
 
     @property
     def configured(self) -> bool:
-        return bool(self.host and self.appid and self.secret)
+        return bool(self.host and self.mcp_key)
 
     def public(self) -> Dict[str, Any]:
         """给界面的那份：不带 secret 原文。"""
         return {
             "id": self.id, "index": self.index, "name": self.name, "provider": self.provider,
-            "host": self.host, "appid": self.appid, "has_secret": bool(self.secret),
+            "host": self.host, "has_secret": bool(self.mcp_key),
             "enabled": self.enabled, "primary": self.primary, "configured": self.configured,
         }
 
@@ -82,8 +81,8 @@ class Account:
 
 def _crypt(item: Dict[str, Any], fn) -> Dict[str, Any]:
     out = dict(item)
-    if isinstance(out.get("secret"), str) and out["secret"]:
-        out["secret"] = fn(out["secret"])
+    if isinstance(out.get("mcp_key"), str) and out["mcp_key"]:
+        out["mcp_key"] = fn(out["mcp_key"])
     return out
 
 
@@ -118,9 +117,8 @@ def primary() -> Account:
         id=PRIMARY_ID, index=0,
         name=str(_hs.get("lingxing_primary_name") or "").strip() or "主账号",
         provider="lingxing",
-        host=str(_hs.get("lingxing_openapi_host") or DEFAULT_HOST).strip().rstrip("/"),
-        appid=str(_hs.get("lingxing_openapi_appid") or "").strip(),
-        secret=str(_hs.get("lingxing_openapi_secret") or "").strip(),
+        host=str(_hs.get("lingxing_mcp_url") or DEFAULT_HOST).strip().rstrip("/"),
+        mcp_key=str(_hs.get("lingxing_mcp_key") or "").strip(),
         enabled=True,
     )
 
@@ -138,8 +136,8 @@ def _from_raw(x: Dict[str, Any]) -> Optional[Account]:
     return Account(
         id=acc_id, index=index, name=str(x.get("name") or acc_id).strip()[:40],
         provider=str(x.get("provider") or "lingxing"),
-        host=str(x.get("host") or DEFAULT_HOST).strip().rstrip("/"),
-        appid=str(x.get("appid") or "").strip(), secret=str(x.get("secret") or "").strip(),
+        host=str(x.get("mcp_url") or DEFAULT_HOST).strip().rstrip("/"),
+        mcp_key=str(x.get("mcp_key") or "").strip(),
         enabled=bool(x.get("enabled", True)),
     )
 
@@ -333,8 +331,7 @@ def upsert(item: Dict[str, Any]) -> Account:
     """新增或修改一个额外账号。secret 留空 = 沿用原来的（界面不回显密钥）。"""
     name = str(item.get("name") or "").strip()[:40]
     host = str(item.get("host") or DEFAULT_HOST).strip().rstrip("/")
-    appid = str(item.get("appid") or "").strip()
-    secret = str(item.get("secret") or "").strip()
+    mcp_key = str(item.get("mcp_key") or "").strip()
     provider = str(item.get("provider") or "lingxing")
     if provider not in PROVIDERS:
         raise AccountError(f"暂不支持 {provider}（目前只能接领星）")
@@ -342,33 +339,34 @@ def upsert(item: Dict[str, Any]) -> Account:
         raise AccountError("给这个账号起个名字，比如公司名或品牌名")
     if not host.startswith("https://"):
         raise AccountError("接口地址必须以 https:// 开头")
-    if not appid:
-        raise AccountError("AppId 不能为空")
     with _lock:
         raw = _load_extra_raw()
         acc_id = str(item.get("id") or "").strip()
         existing = next((x for x in raw if x.get("id") == acc_id), None) if acc_id else None
         if acc_id and existing is None:
             raise AccountError("账号不存在（可能已被删除），刷新后再试")
-        prim = primary()
-        if prim.appid and appid == prim.appid:
-            raise AccountError("这个 AppId 就是主账号，不用重复添加")
-        if any(x.get("appid") == appid and x is not existing for x in raw):
-            raise AccountError("这个 AppId 已经添加过了")
+        if mcp_key and (mcp_key == primary().mcp_key or any(
+            x.get("mcp_key") == mcp_key and x is not existing for x in raw
+        )):
+            raise AccountError("这个 MCP 密钥已经添加过了")
         if existing is not None:
-            existing.update(name=name, host=host, appid=appid, provider=provider,
+            existing.update(name=name, mcp_url=host, provider=provider,
                             enabled=bool(item.get("enabled", existing.get("enabled", True))))
-            if secret:
-                existing["secret"] = secret
+            if mcp_key:
+                existing["mcp_key"] = mcp_key
+            elif not existing.get("mcp_key"):
+                raise AccountError("MCP 密钥不能为空")
+            for old_key in ("appid", "secret", "host"):
+                existing.pop(old_key, None)
             target = existing
         else:
-            if not secret:
-                raise AccountError("AppSecret 不能为空")
+            if not mcp_key:
+                raise AccountError("MCP 密钥不能为空")
             # 编号只增不复用：删掉的账号的号段不能分给新账号，不然旧数据会串店
             used = [int(x.get("index") or 0) for x in raw] + [int(x) for x in _retired_indexes()]
             target = {"id": _slug(name, [x.get("id", "") for x in raw]), "index": max(used + [0]) + 1,
-                      "name": name, "provider": provider, "host": host, "appid": appid,
-                      "secret": secret, "enabled": bool(item.get("enabled", True))}
+                      "name": name, "provider": provider, "mcp_url": host,
+                      "mcp_key": mcp_key, "enabled": bool(item.get("enabled", True))}
             raw.append(target)
         _save_extra_raw(raw)
     acct = _from_raw(target)

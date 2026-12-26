@@ -35,10 +35,10 @@ def world(monkeypatch):
     monkeypatch.setattr(hub_settings, "get", lambda k, d=None: w["keys"].get(k, d))
     monkeypatch.setattr(custom_source_registry, "list_all", lambda redact=True: [dict(c) for c in w["customs"]])
     monkeypatch.setattr(connections, "_load_state", lambda: w["state"])
-    from app.services import agent_mcp, lingxing_openapi, mcp_oauth
+    from app.services import agent_mcp, lingxing_mcp, mcp_oauth
     monkeypatch.setattr(agent_mcp, "list_servers", lambda: [{"name": n} for n in w["servers"]])
     monkeypatch.setattr(mcp_oauth, "status", lambda url: w["oauth"])
-    monkeypatch.setattr(lingxing_openapi, "is_configured", lambda: False)
+    monkeypatch.setattr(lingxing_mcp, "is_configured", lambda: False)
     return w
 
 

@@ -162,7 +162,7 @@ def _connections(is_admin: bool) -> List[Dict[str, Any]]:
             "sticky": True,
         })
     if is_admin:
-        from app.services import lingxing_openapi as lo
+        from app.services import lingxing_mcp as lo
         from app.services import lingxing_service as lx
         if lo.is_configured() and lx.is_master_enabled():
             st = lo.connection_state()

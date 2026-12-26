@@ -33,7 +33,7 @@ import httpx
 
 from app.core import hub_settings as _hs
 from app.core.config import settings
-from app.services import lingxing_openapi as _openapi
+from app.services import lingxing_mcp as _mcp
 from app.services import store_accounts as _accts
 
 logger = logging.getLogger("ivyea.services.lingxing_service")
@@ -259,7 +259,6 @@ class _RateLimiter:
 
 
 _limiter = _RateLimiter(_RATE_MIN_INTERVAL_S)          # MCP backend (1/s hard limit)
-_openapi_limiter = _RateLimiter(0.34)                 # OpenAPI backend (configurable)
 
 
 # --- config helpers ---------------------------------------------------------
@@ -343,10 +342,9 @@ def status() -> Dict[str, Any]:
     return {
         "key_present": bool(_key()),
         "url": _url(),
-        "openapi_configured": _openapi.is_configured(),
-        "openapi_host": (cfg.get("lingxing_openapi_host") or ""),
+        "mcp_configured": _mcp.is_configured(),
         # 最近一次真实换令牌的结果：ok=None 表示这次启动后还没试过。
-        "connection": _openapi.connection_state(),
+        "connection": _mcp.connection_state(),
         "master_enabled": is_master_enabled(),
         "operate_enabled": bool(cfg.get("lingxing_operate_enabled")),
         "operate_active": is_operate_active(),
@@ -401,8 +399,9 @@ class _McpSession:
     limited; only actual ``tools/*`` queries pass through the limiter.
     """
 
-    def __init__(self, *, rate_limited: bool = True) -> None:
-        url, key = _url(), _key()
+    def __init__(self, *, rate_limited: bool = True, acct=None) -> None:
+        account = acct or _accts.primary()
+        url, key = _mcp.checked_url(account.host), account.mcp_key
         if not url:
             raise LingXingError("未配置领星 MCP 地址 (lingxing_mcp_url)")
         if not key:
@@ -420,7 +419,11 @@ class _McpSession:
 
     async def __aenter__(self) -> "_McpSession":
         self._client = httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_S)
-        await self._initialize()
+        try:
+            await self._initialize()
+        except BaseException:
+            await self._client.aclose()
+            raise
         return self
 
     async def __aexit__(self, *exc) -> None:
@@ -448,7 +451,7 @@ class _McpSession:
             return await self._client.post(self._url, headers=self._req_headers(),
                                            content=json.dumps(body, ensure_ascii=False))
         except httpx.HTTPError as e:
-            raise LingXingError(f"领星 MCP 连接失败: {e}") from e
+            raise LingXingError(f"领星 MCP 连接失败: {type(e).__name__}") from e
 
     async def _rpc(self, method: str, params: Optional[Dict[str, Any]] = None) -> Any:
         body = {"jsonrpc": "2.0", "id": uuid.uuid4().hex, "method": method}
@@ -456,7 +459,7 @@ class _McpSession:
             body["params"] = params
         resp = await self._post(body)
         if resp.status_code >= 400:
-            raise LingXingError(f"领星 MCP HTTP {resp.status_code}: {resp.text[:200]}")
+            raise LingXingError(f"领星 MCP HTTP {resp.status_code}")
         msg = _parse_jsonrpc(resp)
         if isinstance(msg, dict) and msg.get("error"):
             err = msg["error"]
@@ -474,7 +477,7 @@ class _McpSession:
         }
         resp = await self._post(body)
         if resp.status_code >= 400:
-            raise LingXingError(f"领星 MCP 初始化 HTTP {resp.status_code}: {resp.text[:200]}")
+            raise LingXingError(f"领星 MCP 初始化 HTTP {resp.status_code}")
         self._session_id = resp.headers.get("mcp-session-id") or resp.headers.get("Mcp-Session-Id")
         result = _parse_jsonrpc(resp)
         if isinstance(result, dict):
@@ -487,11 +490,22 @@ class _McpSession:
             logger.debug("self._post 失败（旁路，已忽略）", exc_info=True)
 
     async def list_tools(self) -> List[Dict[str, Any]]:
-        if self._rate_limited:
-            await _limiter.acquire()
-        result = await self._rpc("tools/list")
-        tools = (result or {}).get("tools") if isinstance(result, dict) else None
-        return list(tools or [])
+        tools = []
+        cursor = None
+        seen = set()
+        while True:
+            if self._rate_limited:
+                await _limiter.acquire()
+            result = await self._rpc("tools/list", {"cursor": cursor} if cursor else None)
+            if not isinstance(result, dict) or not isinstance(result.get("tools"), list):
+                raise LingXingError("领星 MCP 工具目录响应无效")
+            tools.extend(tool for tool in result["tools"] if isinstance(tool, dict))
+            cursor = result.get("nextCursor")
+            if not cursor:
+                return tools
+            if not isinstance(cursor, str) or cursor in seen or len(seen) >= 100:
+                raise LingXingError("领星 MCP 工具目录分页无效")
+            seen.add(cursor)
 
     async def call_tool(self, name: str, arguments: Dict[str, Any]) -> Any:
         if self._rate_limited:
@@ -500,7 +514,7 @@ class _McpSession:
 
 
 # --- public gateway API -----------------------------------------------------
-async def probe(caller: str = "probe") -> Dict[str, Any]:
+async def probe(caller: str = "probe", acct=None) -> Dict[str, Any]:
     """Connect with the configured key, run ``tools/list``, classify each tool.
 
     This is the P0 headline: it tells us the **real** tool inventory (and thus
@@ -508,11 +522,12 @@ async def probe(caller: str = "probe") -> Dict[str, Any]:
     the master switch is off — it is a read-only setup diagnostic.
     """
     t0 = time.monotonic()
-    if not _key():
+    acct = acct or _accts.primary()
+    if not acct.mcp_key:
         _audit(caller, "tools/list", "meta", None, False, "denied", "no key")
         raise LingXingError("未配置领星 MCP 密钥，无法实测")
     try:
-        async with _McpSession() as s:
+        async with _McpSession(acct=acct) as s:
             tools = await s.list_tools()
     except LingXingError as e:
         _audit(caller, "tools/list", "meta", None, False, "error", str(e),
@@ -525,6 +540,8 @@ async def probe(caller: str = "probe") -> Dict[str, Any]:
         classified[kind].append({
             "name": name,
             "description": (t.get("description") or "")[:300],
+            "inputSchema": t.get("inputSchema"),
+            "annotations": t.get("annotations"),
         })
     out = {
         "tool_count": len(tools),
@@ -575,36 +592,14 @@ async def call_read(tool: str, arguments: Optional[Dict[str, Any]] = None, *,
     return await call_tool(tool, arguments, caller=caller, allow_write=False)
 
 
-# --- OpenAPI backend (data + write operations) ------------------------------
-def _openapi_limiter_for(acct_id: str) -> "_RateLimiter":
-    """每个领星账号一个节流器：领星的令牌桶按账号算，两家公司的账号互不占额度。
-    主账号沿用模块级的 _openapi_limiter（老代码、测试直接读它）。"""
-    if acct_id == _accts.PRIMARY_ID:
-        return _openapi_limiter
-    lim = _openapi_limiters.get(acct_id)
-    if lim is None:
-        lim = _openapi_limiters[acct_id] = _RateLimiter(_openapi_limiter._min)
-    return lim
-
-
-_openapi_limiters: Dict[str, "_RateLimiter"] = {}
-
-
+# --- Business operations over MCP -------------------------------------------
 async def _call_one(route: str, params: Dict[str, Any], method: str, caller: str, kind: str,
                     acct: "_accts.Account") -> Any:
-    try:
-        interval = max(0.05, float(_hs.get("lingxing_openapi_min_interval_ms")) / 1000.0)
-    except (TypeError, ValueError):
-        interval = _openapi_limiter._min
-        logger.debug("读 lingxing_openapi_min_interval_ms 失败，沿用当前节流间隔", exc_info=True)
-    lim = _openapi_limiter_for(acct.id)
-    lim._min = interval
-    await lim.acquire()
     who = caller if acct.primary else f"{caller}@{acct.id}"
     t0 = time.monotonic()
     try:
-        result = await _openapi.call(route, params, method=method, acct=acct)
-    except _openapi.LingXingOpenAPIError as e:
+        result = await _mcp.call(route, params, acct=acct, kind=kind)
+    except _mcp.LingXingMcpError as e:
         _audit(who, route, kind, params, False, "error", str(e),
                int((time.monotonic() - t0) * 1000))
         raise LingXingError(str(e) if acct.primary or not _accts.is_multi() else f"[{acct.name}] {e}") from e
@@ -613,10 +608,10 @@ async def _call_one(route: str, params: Dict[str, Any], method: str, caller: str
     return result
 
 
-async def call_openapi(route: str, params: Optional[Dict[str, Any]] = None, *,
+async def call_operation(route: str, params: Optional[Dict[str, Any]] = None, *,
                        method: str = "POST", caller: str = "service",
                        allow_write: bool = False) -> Any:
-    """Policy-enforced LingXing OpenAPI call (same gating model as the MCP path).
+    """Policy-enforced LingXing operation using a configured MCP tool.
 
     Reads pass when the master switch is on; writes additionally require the
     operate switch active AND ``allow_write`` (set only by the P3 execution path
@@ -628,15 +623,12 @@ async def call_openapi(route: str, params: Optional[Dict[str, Any]] = None, *,
     if not is_master_enabled():
         _audit(caller, route, "meta", params, False, "denied", "master disabled")
         raise LingXingError("领星集成未启用（总开关关闭）")
-    kind = _openapi.classify_route(route)
+    kind = _mcp.classify_route(route)
     if kind != "read":
-        if not (allow_write and is_operate_active()):
+        if not (_mcp.is_writable(route) and allow_write and is_operate_active()):
             _audit(caller, route, kind, params, False, "blocked",
                    "write blocked (operate switch off / not authorised)")
             raise LingXingError(f"写操作被拦截：{route}（操作开关未开启或未授权）")
-    if not _accts.is_multi():
-        return await _call_one(route, params, method, caller, kind, _accts.primary())
-
     targets = _accts.plan(params, _accts.active())
     if not targets:
         raise LingXingError("这些店铺所属的领星账号已停用或删除")
@@ -657,7 +649,7 @@ async def call_openapi(route: str, params: Optional[Dict[str, Any]] = None, *,
             continue
         if isinstance(res, dict):
             _accts.rewrite_sids(res, acct)
-            if is_sellers:
+            if is_sellers and _accts.is_multi():
                 _accts.tag_sellers(res, acct)
         results.append((acct, res))
     if not results:
@@ -668,22 +660,12 @@ async def call_openapi(route: str, params: Optional[Dict[str, Any]] = None, *,
     return merged
 
 
-async def call_openapi_read(route: str, params: Optional[Dict[str, Any]] = None, *,
+async def call_operation_read(route: str, params: Optional[Dict[str, Any]] = None, *,
                             method: str = "POST", caller: str = "panel") -> Any:
-    if _openapi.classify_route(route) != "read":
+    if _mcp.classify_route(route) != "read":
         raise LingXingError(f"{route} 命中写标记，请走受控写通道")
-    return await call_openapi(route, params, method=method, caller=caller, allow_write=False)
+    return await call_operation(route, params, method=method, caller=caller, allow_write=False)
 
 
-async def openapi_verify(caller: str = "probe") -> Dict[str, Any]:
-    """End-to-end credential + signature check (token + one signed read)."""
-    t0 = time.monotonic()
-    try:
-        res = await _openapi.verify()
-    except _openapi.LingXingOpenAPIError as e:
-        _audit(caller, "openapi/verify", "meta", None, False, "error", str(e),
-               int((time.monotonic() - t0) * 1000))
-        raise LingXingError(str(e)) from e
-    _audit(caller, "openapi/verify", "meta", None, True, "ok",
-           f"sellers={res.get('probe_seller_count')}", int((time.monotonic() - t0) * 1000))
-    return res
+async def mcp_verify(caller: str = "probe") -> Dict[str, Any]:
+    return await _mcp.verify(caller=caller)

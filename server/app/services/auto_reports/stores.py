@@ -22,7 +22,7 @@ def _param(ctx, key: str, default: int) -> int:
         return default
 
 def _need_lingxing() -> None:
-    from app.services import lingxing_openapi as lo
+    from app.services import lingxing_mcp as lo
     from app.services import lingxing_service as gw
     if not lo.is_configured():
         raise m.EngineError("还没有连领星", fix="到系统配置连上领星", link="settings:conn:lingxing")

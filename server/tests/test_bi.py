@@ -75,7 +75,7 @@ def test_fetch_store_day_params_and_paging(monkeypatch):
         return {"code": 0, "data": {"total": source.PAGE + 3,
                                     "list": [_doc_row(asin=f"B0{params['offset']:04d}{i:04d}", volume=1) for i in range(n)]}}
 
-    monkeypatch.setattr(lx, "call_openapi_read", fake)
+    monkeypatch.setattr(lx, "call_operation_read", fake)
     rows = asyncio.run(source.fetch_store_day(109, "2026-11-20", "CNY"))
     assert len(rows) == source.PAGE + 3
     first = calls[0]
@@ -119,7 +119,7 @@ def test_failed_day_retried_after_cooldown_and_ok_day_not_downgraded():
 
 
 def test_sync_stops_when_connection_broken(monkeypatch):
-    from app.services import lingxing_openapi as lo
+    from app.services import lingxing_mcp as lo
     monkeypatch.setattr(lo, "is_configured", lambda: True)
     monkeypatch.setattr(lx, "is_master_enabled", lambda: True)
     monkeypatch.setattr(sync, "_CALL_GAP_S", 0)
@@ -128,17 +128,19 @@ def test_sync_stops_when_connection_broken(monkeypatch):
         return [{"sid": 1, "name": "UK", "currency": "GBP"}, {"sid": 2, "name": "DE", "currency": "EUR"}]
 
     attempts = []
+    connection = {"ok": None}
+    monkeypatch.setattr(lo, "connection_state", lambda: connection)
 
     async def fail(sid, day, cur):
         attempts.append((sid, day))
-        lo._conn_state.update(ok=False, error="2001013", checked_at=time.time())
-        raise lx.LingXingError("令牌接口错误 2001013")
+        connection.update(ok=False, error="MCP HTTP 401", checked_at=time.time())
+        raise lx.LingXingError("MCP HTTP 401")
 
     monkeypatch.setattr(sync, "_store_list", stores)
     monkeypatch.setattr(source, "fetch_store_day", fail)
     asyncio.run(sync.sync_once(trigger="test"))
     assert len(attempts) == 1     # 第一次就发现整个账号连不上，不再挨个撞
-    assert "2001013" in sync._progress["last_error"]
+    assert "MCP HTTP 401" in sync._progress["last_error"]
 
 
 # ── 聚合口径 ────────────────────────────────────────────────────────────────

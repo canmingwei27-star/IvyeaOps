@@ -171,12 +171,12 @@ export async function setOperateSwitch(on: boolean, ttlMinutes?: number): Promis
 
 export type LxConn = { ok: boolean | null; error?: string; hint?: string; checked_at?: number };
 export type LxAccount = {
-  id: string; index: number; name: string; provider: string; host: string; appid: string;
+  id: string; index: number; name: string; provider: string; host: string;
   has_secret: boolean; enabled: boolean; primary: boolean; configured: boolean; connection: LxConn;
 };
 export type LxAccountsView = { accounts: LxAccount[]; multi: boolean };
-export type LxVerify = { ok: boolean; error?: string; hint?: string; probe_seller_count?: number | null };
-export type LxAccountForm = { id: string; name: string; appid: string; secret: string; host: string; enabled: boolean };
+export type LxVerify = { ok: boolean; error?: string; hint?: string; tool_count?: number };
+export type LxAccountForm = { id: string; name: string; mcp_key: string; host: string; enabled: boolean };
 
 export async function getAccounts(): Promise<LxAccountsView> {
   const { data } = await api.get<LxAccountsView>("/lingxing/accounts");

@@ -70,14 +70,11 @@ export interface HubSettings {
   // 以下几组由各自的面板读写（领星配置页 / 设置里的领星、邮箱面板），主设置页启动前的占位对象里没有，
   // 所以是可选的；服务端 GET /settings 总会带上全部键。含义见 server/app/core/hub_settings.py 的注释。
   // 领星（lingxing_*）
-  lingxing_openapi_host?: string;
-  lingxing_openapi_appid?: string;
-  lingxing_openapi_secret?: string;
   lingxing_accounts?: string;
   lingxing_accounts_retired?: string;
   lingxing_primary_name?: string;
-  lingxing_openapi_min_interval_ms?: number;
   lingxing_mcp_key?: string;
+  lingxing_mcp_tools?: string;
   lingxing_mcp_url?: string;
   lingxing_enabled?: boolean;
   lingxing_operate_enabled?: boolean;

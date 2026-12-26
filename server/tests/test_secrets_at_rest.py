@@ -76,7 +76,7 @@ def test_master_key_file_is_owner_only(tmp_path):
 # ── 字段判定 ────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("name", [
-    "deepseek_api_key", "sorftime_key", "lingxing_openapi_secret",
+    "deepseek_api_key", "sorftime_key", "lingxing_mcp_key",
     "ivyea_agent_token", "alert_app_secret",
 ])
 def test_credential_fields_are_encrypted(name):

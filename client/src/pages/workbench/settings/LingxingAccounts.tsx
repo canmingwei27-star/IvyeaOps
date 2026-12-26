@@ -11,10 +11,10 @@ import { Field, SecretInput, Tag, TxtInput } from "./fields";
  * 另一家公司、或者同一个老板分开注册的品牌。加上之后，经营分析、店铺、广告、工单、
  * Agent 看到的店铺清单都是所有账号合起来的，选择器按「账号 · 店铺 → 站点」分组。
  *
- * 主账号就是上面那组 AppID / AppSecret，这里只能改它的显示名。
+ * 主账号就是上面那组 AppID / MCP 密钥，这里只能改它的显示名。
  */
 
-const EMPTY = { id: "", name: "", appid: "", secret: "", host: "", enabled: true };
+const EMPTY = { id: "", name: "", mcp_key: "", host: "", enabled: true };
 
 function Dot({ c }: { c: Conn }) {
   const cls = c.ok === true ? "ok" : c.ok === false ? "err" : "idle";
@@ -38,7 +38,7 @@ export default function LingxingAccounts() {
 
   const report = (v: Verify | undefined, okText: string) => {
     if (!v) return;
-    if (v.ok) setMsg({ ok: true, text: `${okText}，读到 ${v.probe_seller_count ?? 0} 个站点。各板块下次刷新就会带上它们。` });
+    if (v.ok) setMsg({ ok: true, text: `${okText}，发现 ${v.tool_count ?? 0} 个 MCP 工具。` });
     else setMsg({ ok: false, text: `${v.error || "连不上"}${v.hint ? "。" + v.hint : ""}` });
   };
 
@@ -77,7 +77,7 @@ export default function LingxingAccounts() {
   const toggle = async (a: Account) => {
     setBusy("tog:" + a.id); setMsg(null);
     try {
-      setView(await lx.saveAccount({ id: a.id, name: a.name, appid: a.appid, host: a.host, secret: "", enabled: !a.enabled }));
+      setView(await lx.saveAccount({ id: a.id, name: a.name, host: a.host, mcp_key: "", enabled: !a.enabled }));
       setMsg({ ok: true, text: a.enabled ? `已停用「${a.name}」，它的店铺暂时不再出现` : `已启用「${a.name}」` });
     } catch (e: any) {
       setMsg({ ok: false, text: errText(e, "操作失败") });
@@ -113,7 +113,7 @@ export default function LingxingAccounts() {
                 <input className="hs-input lxacc-name" value={primaryName} placeholder="主账号"
                        onChange={(e) => setPrimaryName(e.target.value)}
                        onBlur={() => { if (primaryName !== prim.name) void savePrimaryName(); }} />
-                <span className="lxacc-sub">主账号 · AppID {prim.appid || "未填"}</span>
+                <span className="lxacc-sub">主账号 · MCP {prim.configured ? "已配置" : "未配置"}</span>
               </div>
             </li>
           )}
@@ -123,7 +123,7 @@ export default function LingxingAccounts() {
               <div className="lxacc-main">
                 <span className="lxacc-title">{a.name}{!a.enabled && <span className="lxacc-off">已停用</span>}</span>
                 <span className="lxacc-sub">
-                  AppID {a.appid}
+                  MCP {a.configured ? "已配置" : "未配置"}
                   {a.enabled && a.connection.ok === false && <> · <span className="lxacc-err">{a.connection.error}</span></>}
                 </span>
               </div>
@@ -132,7 +132,7 @@ export default function LingxingAccounts() {
                   {busy === "test:" + a.id ? "测试中…" : "测试"}
                 </button>
                 <button type="button" className="dsx-btn sm" disabled={!!busy}
-                        onClick={() => { setMsg(null); setForm({ id: a.id, name: a.name, appid: a.appid, secret: "", host: a.host, enabled: a.enabled }); }}>
+                        onClick={() => { setMsg(null); setForm({ id: a.id, name: a.name, mcp_key: "", host: a.host, enabled: a.enabled }); }}>
                   编辑
                 </button>
                 <button type="button" className="dsx-btn sm" disabled={!!busy} onClick={() => toggle(a)}>
@@ -152,11 +152,11 @@ export default function LingxingAccounts() {
           </Field>
           <div className="hs-row2">
             <Field label={<><Tag kind="req">必填</Tag>AppID</>}>
-              <TxtInput value={form.appid} onChange={(v) => setForm({ ...form, appid: v })} placeholder="这个领星账号的 AppID" />
+              <TxtInput value={form.host} onChange={(v) => setForm({ ...form, host: v })} placeholder="https://openmcp.lingxing.com/mcp-servers/lingxing-mcp" />
             </Field>
-            <Field label={<><Tag kind="req">必填</Tag>AppSecret</>}>
-              <SecretInput value={form.secret} onChange={(v) => setForm({ ...form, secret: v })}
-                           placeholder={form.id ? "已保存，留空不改" : "AppSecret"} />
+            <Field label={<><Tag kind="req">必填</Tag>MCP 密钥</>}>
+              <SecretInput value={form.mcp_key} onChange={(v) => setForm({ ...form, mcp_key: v })}
+                           placeholder={form.id ? "已保存，留空不改" : "MCP 密钥"} />
             </Field>
           </div>
           <div className="hs-hint">在那个领星账号里：设置 → 开放接口 → 创建应用，并把本机公网 IP 加进它的白名单。</div>

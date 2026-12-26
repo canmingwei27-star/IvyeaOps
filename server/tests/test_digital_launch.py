@@ -521,7 +521,7 @@ def test_roles_collision_engine_preservation_and_daily(tmp_path, monkeypatch):
     roster.set_pref(crew["data"], enabled=True)
     monkeypatch.setattr(daily.source_health, "status", lambda _: {"configured": True, "problems": ["SECRET"]})
     monkeypatch.setattr(gw, "status", lambda: {
-        "master_enabled": True, "openapi_configured": True, "connection": {"ok": False, "error": "SECRET"}
+        "master_enabled": True, "mcp_configured": True, "connection": {"ok": False, "error": "SECRET"}
     })
     daily.run()
     assert not wh.get("stale") and wh.get("k")

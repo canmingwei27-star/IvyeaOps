@@ -237,8 +237,8 @@ def configured(cid: str, cfg: Optional[Dict[str, Any]] = None) -> Optional[bool]
     """True / False；None 表示光看本地配置判断不了（要问一下本机 IvyeaAgent）。"""
     cfg = cfg if cfg is not None else _hs.load()
     if cid == "lingxing":
-        from app.services import lingxing_openapi
-        return lingxing_openapi.is_configured()
+        from app.services import lingxing_mcp
+        return lingxing_mcp.is_configured()
     if cid == "mail":
         return bool(str(cfg.get("mail_address") or "").strip() and str(_hs.get("mail_password") or "").strip())
     if cid == "market":
@@ -300,32 +300,21 @@ async def _check_ai(deep: bool) -> Dict[str, Any]:
 
 
 async def _check_lingxing(deep: bool) -> Dict[str, Any]:
-    from app.services import lingxing_openapi as lo
+    from app.services import lingxing_mcp as lo
     from app.services import lingxing_service as lx
     if not lo.is_configured():
         return {"ok": None, "configured": False, "checked_at": time.time(), "extra": {}}
     master = lx.is_master_enabled()
-    prev = (_load_state().get("lingxing") or {}).get("extra") or {}
     if deep:
         try:
-            res = await lx.openapi_verify(caller="connections")
-        except Exception as exc:  # noqa: BLE001
+            result = await lx.mcp_verify(caller="connections")
+        except lo.LingXingMcpError as exc:
             return _fail("lingxing", str(exc), master=master)
-        code = str(res.get("probe_code") or "")
-        if code not in ("0", "200", ""):
-            return _fail("lingxing", f"读店铺列表失败 {code}：{res.get('probe_msg') or ''}", master=master)
-        n = res.get("probe_seller_count")
-        stores = n if isinstance(n, int) else prev.get("stores")
-    else:
-        st = await lo.check_connection()
-        if st.get("ok") is False:
-            return _fail("lingxing", str(st.get("error") or "换令牌失败"), master=master)
-        stores = prev.get("stores")
-    parts = ["已连接"]
-    if isinstance(stores, int):
-        parts.append(f"{stores} 个店铺")
-    parts.append("只读" if master else "数据开关关着")
-    return _ok(" · ".join(parts), "", stores=stores, master=master)
+        return _ok("MCP 已连接", "", tool_count=result["tool_count"], master=master)
+    state = await lo.check_connection()
+    if state.get("ok") is False:
+        return _fail("lingxing", state.get("error") or "MCP 连接失败", master=master)
+    return _ok("MCP 已连接", "", master=master)
 
 
 async def _check_amazon(deep: bool) -> Dict[str, Any]:
@@ -553,7 +542,7 @@ def snapshot() -> Dict[str, Any]:
         cached = dict(state.get(cid) or {})
         if cid == "lingxing" and is_conf:
             # 领星的连接结果有一份「活的」：每次真去换令牌都会记。比缓存新就用它。
-            from app.services import lingxing_openapi as lo
+            from app.services import lingxing_mcp as lo
             live = lo.connection_state()
             if live.get("ok") is not None and float(live.get("checked_at") or 0) > float(cached.get("checked_at") or 0):
                 if live["ok"]:

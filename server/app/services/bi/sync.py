@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional
 from app.core import hub_settings as _hs
 from app.core import marketplaces as _mkt
 from app.services import lingxing_data as _data
-from app.services import lingxing_openapi as _openapi
+from app.services import lingxing_mcp as _openapi
 from app.services import lingxing_service as _gw
 from app.services.bi import source, warehouse
 

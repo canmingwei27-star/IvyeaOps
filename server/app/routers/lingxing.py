@@ -47,8 +47,7 @@ async def status() -> Dict[str, Any]:
 
 @router.post("/probe")
 async def probe() -> Dict[str, Any]:
-    """Verify both backends end-to-end: OpenAPI (token + signed read) and, if an
-    X-Mcp-Key is configured, MCP (tools/list classified read/write)."""
+    """Check MCP authentication and list the tools granted to the account."""
     return await _svc.probe()
 
 

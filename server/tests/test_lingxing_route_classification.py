@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services import lingxing_openapi as lxo
+from app.services import lingxing_mcp as lxo
 
 
 # 本仓库真实会调用的写路由（与 lingxing_operate.OP_TYPES 对应）

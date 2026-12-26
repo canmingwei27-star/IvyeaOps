@@ -119,7 +119,7 @@ def _neg_fixture(monkeypatch):
     from app.services import lingxing_operate as op
     from app.services import lingxing_optimizer as opt
     from app.services import lingxing_service as lx
-    from app.services import lingxing_openapi as lo
+    from app.services import lingxing_mcp as lo
     monkeypatch.setattr(lx, "is_master_enabled", lambda: True)
     monkeypatch.setattr(lo, "is_configured", lambda: True)
     hs.save({"lingxing_scope_stores": "101"})

@@ -15,7 +15,7 @@ logger = logging.getLogger("ivyea.services.settings_center")
 _SECRET_KEYS: List[str] = [
     "sorftime_key", "sif_key", "sellersprite_key", "image_api_key",
     "alert_app_secret", "alert_webhook",
-    "ivyea_agent_token", "ivyea_agent_api_key", "lingxing_mcp_key", "lingxing_openapi_secret",
+    "ivyea_agent_token", "ivyea_agent_api_key", "lingxing_mcp_key",
     "vision_api_key", "mail_password",
 ]
 

@@ -17,7 +17,7 @@ import pytest
 from app.core.config import settings
 from app.services import inbox_service as inbox
 from app.services import lingxing_data as lxd
-from app.services import lingxing_openapi as lo
+from app.services import lingxing_mcp as lo
 from app.services import lingxing_service as lx
 from app.services import store_insights_service as store
 
@@ -182,13 +182,13 @@ def test_read_ids_are_capped(inbox_dir):
 def test_connection_failure_notifies_once(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     sent = []
-    monkeypatch.setattr(lo, "_notify_failure", lambda err, acct=None: sent.append(err))
-    lo._conn_state.update(ok=None, error="", checked_at=0)
-    lo._mark_connection(False, "e1")
-    lo._mark_connection(False, "e1")    # 仍然失败：不是翻转，不推
+    monkeypatch.setattr(lo, "_notify_failure", lambda acct, err: sent.append(err))
+    lo._states.clear()
+    lo._mark(lo.store_accounts.primary(), "e1")
+    lo._mark(lo.store_accounts.primary(), "e1")    # 仍然失败：不是翻转，不推
     assert sent == ["e1"]
-    lo._mark_connection(True)
-    lo._mark_connection(False, "e2")    # 恢复后再坏：再推
+    lo._mark(lo.store_accounts.primary())
+    lo._mark(lo.store_accounts.primary(), "e2")    # 恢复后再坏：再推
     assert sent == ["e1", "e2"]
     assert lo.connection_state()["hint"]
 
@@ -205,11 +205,11 @@ def test_failure_dedup_survives_restart(tmp_path, monkeypatch):
     monkeypatch.setattr(notify, "send", fake_send)
 
     async def go():
-        lo._conn_state.update(ok=None)
-        lo._mark_connection(False, "same error")
+        lo._states.clear()
+        lo._mark(lo.store_accounts.primary(), "same error")
         await asyncio.sleep(0)
-        lo._conn_state.update(ok=None)   # 模拟重启：状态回到未知
-        lo._mark_connection(False, "same error")
+        lo._states.clear()   # 模拟重启：状态回到未知
+        lo._mark(lo.store_accounts.primary(), "same error")
         await asyncio.sleep(0)
 
     asyncio.run(go())
@@ -217,7 +217,7 @@ def test_failure_dedup_survives_restart(tmp_path, monkeypatch):
 
 
 def test_hint_translates_known_errors():
-    assert "AppSecret" in lo.connection_hint("令牌接口错误 2001013: app authentication failed")
+    assert "MCP 密钥" in lo.connection_hint("令牌接口错误 2001013: app authentication failed")
     assert lo.connection_hint("something odd")
 
 

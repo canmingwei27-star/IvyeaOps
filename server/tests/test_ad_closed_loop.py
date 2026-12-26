@@ -76,7 +76,7 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(op, "review_intent", review)
     monkeypatch.setattr(op, "send_alert", alert)
     monkeypatch.setattr(op, "_op_lock", asyncio.Lock())
-    monkeypatch.setattr(gw, "call_openapi", unexpected)
+    monkeypatch.setattr(gw, "call_operation", unexpected)
     monkeypatch.setattr(ad_sync.lingxing_data, "fetch_dataset", unexpected)
     monkeypatch.setattr(ad_policy.promotions_service, "board", promotions)
     yield f
@@ -276,7 +276,7 @@ def test_erp_shares_guards_live_read_and_rollback(rig, monkeypatch):
         return {"data": {"success": [{"keywordId": 10}]}}
 
     monkeypatch.setattr(ad_sync.lingxing_data, "fetch_dataset", read)
-    monkeypatch.setattr(gw, "call_openapi", request)
+    monkeypatch.setattr(gw, "call_operation", request)
     ticket = asyncio.run(make())
     assert ticket["intent"]["delivery"]["channel"] == "erp"
     assert asyncio.run(op.confirm_ticket(ticket["id"]))["status"] == "executed"

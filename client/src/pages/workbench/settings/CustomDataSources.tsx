@@ -259,13 +259,20 @@ function Editor({ value, onChange, onSaved, onCancel }: {
       ...value, url,
       id: idTouched ? value.id : (preset?.id ?? slug),
       name: nameTouched ? value.name : (preset?.name ?? slug),
-      auth: preset ? { ...value.auth, mode: preset.auth } : value.auth,
+      transport: preset ? "http" : value.transport,
+      auth: preset ? {
+        mode: preset.auth, name: preset.authName || "",
+        value: value.url.trim() === preset.url ? value.auth.value : "",
+      } : value.auth,
     });
   };
 
   const applyPreset = (p: (typeof SOURCE_PRESETS)[number]) => {
     setNameTouched(true); setIdTouched(true);
-    onChange({ ...value, url: p.url, id: p.id, name: p.name, auth: { mode: p.auth, name: "", value: "" } });
+    onChange({
+      ...value, url: p.url, id: p.id, name: p.name, transport: "http", handshake: true,
+      auth: { mode: p.auth, name: p.authName || "", value: "" },
+    });
   };
   const preset = SOURCE_PRESETS.find((x) => x.url === value.url.trim());
   const isOAuth = value.auth.mode === "oauth";

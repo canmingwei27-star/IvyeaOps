@@ -53,8 +53,8 @@ export default function LingXingConfig({ embedded = false }: { embedded?: boolea
   const [st, setStatus] = useState<any>(null);
   const [s, setS] = useState<Record<string, any>>({});      // non-secret settings
   const [secrets, setSecrets] = useState<string[]>([]);
-  const [host, setHost] = useState(""); const [appid, setAppid] = useState("");
-  const [secret, setSecret] = useState(""); const [mcp, setMcp] = useState("");
+  const [bindings, setBindings] = useState("");
+  const [operations, setOperations] = useState<{ key: string; label: string; operation: string }[]>([]);
   const [probe, setProbe] = useState<any>(null);
   const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
   const [avail, setAvail] = useState<any[]>([]); const [personas, setPersonas] = useState<string[]>([]);
@@ -74,7 +74,7 @@ export default function LingXingConfig({ embedded = false }: { embedded?: boolea
       const [stat, set, rp] = await Promise.all([lx.getStatus(), getSettings(), lx.getReviewProviders()]);
       setStatus(stat); setSecrets(set.secret_keys || []);
       const cfg = set.settings || {}; setS(cfg);
-      setHost(cfg.lingxing_openapi_host || ""); setAppid(cfg.lingxing_openapi_appid || "");
+      setBindings(cfg.lingxing_mcp_tools || "");
       setAvail(rp.available || []); setPersonas(rp.personas || []);
       setProvs(String(rp.review_providers || "global,global,global").split(",").map(reviewerId));
       setAnalysisProv(reviewerId(rp.analysis_provider || "global"));
@@ -102,18 +102,27 @@ export default function LingXingConfig({ embedded = false }: { embedded?: boolea
     try { await patchSettings(updates); setMsg(okMsg); await load(); }
     catch (e: any) { setMsg(humanErr(e)); } finally { setBusy(false); }
   }
-  async function saveCreds() {
-    const u: Partial<HubSettings> = { lingxing_openapi_host: host, lingxing_openapi_appid: appid };
-    if (secret) u.lingxing_openapi_secret = secret;
-    if (mcp) u.lingxing_mcp_key = mcp;
-    // 密钥不回显，保存后清空输入框；提示里要说明这不是没存上
-    const what = [secret && "AppSecret", mcp && "MCP key"].filter(Boolean).join(" 与 ");
-    await patch(u, what ? `凭证已保存（${what} 已加密存库，输入框按惯例清空）` : "凭证已保存");
-    setSecret(""); setMcp("");
+  async function saveBindings() {
+    try {
+      const value = JSON.parse(bindings || "{}");
+      if (!value || Array.isArray(value) || typeof value !== "object") {
+        setMsg("工具映射必须是 JSON 对象");
+        return;
+      }
+      await patch({ lingxing_mcp_tools: JSON.stringify(value) }, "工具映射已保存");
+    } catch {
+      setMsg("工具映射必须是有效的 JSON 对象");
+    }
   }
+
   async function test() {
     setBusy(true); setMsg(""); setProbe(null);
-    try { setProbe(await lx.probe()); setMsg("测试完成"); }
+    try {
+      const [result, datasets] = await Promise.all([lx.probe(), lx.listDatasets<typeof operations[number]>()]);
+      setProbe(result);
+      setOperations(datasets);
+      setMsg(result.mcp?.ok ? "MCP 已连接" : "MCP 连接失败");
+    }
     catch (e: any) { setMsg(humanErr(e)); } finally { setBusy(false); }
   }
   const setN = (k: string, v: any) => setS((o) => ({ ...o, [k]: v }));
@@ -121,36 +130,37 @@ export default function LingXingConfig({ embedded = false }: { embedded?: boolea
   return (
     <div className={"lxc" + (embedded ? " lxc-embedded" : "")}>
       {!embedded && <div className="dsx-notice neutral lxc-intro">
-        <span className="lxc-intro-text">三步接上：填 OpenAPI 凭证 → 测试连接 → 打开总开关。之后「广告看板 / 优化建议 / 数据浏览」就有数；写操作另有独立的「操作开关」和三重复核。</span>
+        <span className="lxc-intro-text">连接领星 MCP 后，核对并保存业务工具映射。写操作使用独立的操作开关和审批流程。</span>
         <Btn onClick={() => setShowHelp((v) => !v)}>{showHelp ? "收起帮助" : "帮助文档"}</Btn>
       </div>}
 
       {showHelp && <div className="dsx-enter lxc-help"><LingXingHelp /></div>}
 
       {/* ① credentials */}
-      <Card title={embedded ? "接口地址与 MCP（一般不用改）" : "① 领星 OpenAPI 凭证（领星 ERP → 开放接口）"}>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <Field label="API 域名"><input value={host} onChange={(e) => setHost(e.target.value)} style={{ ...inputStyle, width: 280 }} placeholder="https://openapi.lingxing.com" /></Field>
-          {!embedded && <Field label="AppID"><input value={appid} onChange={(e) => setAppid(e.target.value)} style={{ ...inputStyle, width: 200 }} /></Field>}
-          {!embedded && <Field label={`AppSecret ${s.lingxing_openapi_secret ? "（已配置，留空不改）" : "（未配置）"}`}>
-            <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} style={{ ...inputStyle, width: 220 }} placeholder={s.lingxing_openapi_secret ? "••••••••" : "填入"} /></Field>}
-          {/* 与 AppSecret 同一套措辞：密钥保存后输入框会清空、只留"已配置"，
-              不写清"留空不改"的话，看起来像是保存失败又把已有的值弄丢了。 */}
-          <Field label={`MCP key（可选）${s.lingxing_mcp_key ? "（已配置，留空不改）" : "（未配置）"}`}>
-            <input type="password" value={mcp} onChange={(e) => setMcp(e.target.value)} style={{ ...inputStyle, width: 200 }} placeholder={s.lingxing_mcp_key ? "••••••••（已保存）" : "可不填"} /></Field>
-          <Btn primary onClick={saveCreds} disabled={busy}>保存凭证</Btn>
-        </div>
+      <Card title="领星 MCP 工具映射">
+        <label>
+          <span>业务操作对应的工具名称和参数映射（JSON）</span>
+          <textarea style={{ ...inputStyle, width: "100%" }} rows={6}
+            value={bindings} onChange={(e) => setBindings(e.target.value)} />
+        </label>
+        <Btn primary onClick={saveBindings} disabled={busy}>保存工具映射</Btn>
+        <Btn onClick={test} disabled={busy}>读取 MCP 工具目录</Btn>
+        {probe?.mcp?.ok === false && <p>{probe.mcp.error}</p>}
+        {probe?.mcp?.ok && (
+          <details>
+            <summary>查看 {probe.mcp.tool_count} 个工具及参数结构</summary>
+            <pre style={{ maxHeight: 320, overflow: "auto" }}>
+              {JSON.stringify([...probe.mcp.read, ...probe.mcp.write, ...probe.mcp.unknown], null, 2)}
+            </pre>
+          </details>
+        )}
+        {operations.length > 0 && (
+          <details>
+            <summary>查看查询操作标识</summary>
+            <ul>{operations.map((item) => <li key={item.key}>{item.label} <code>{item.operation}</code></li>)}</ul>
+          </details>
+        )}
       </Card>
-
-      {/* ② test —— 嵌在连接卡里时由卡片的「连接 / 重新检查」代替 */}
-      {!embedded && <Card title="② 测试连接">
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <Btn onClick={test} disabled={busy}>测试连接（probe）</Btn>
-          {probe?.openapi && <span style={{ fontSize: "var(--fs-11)", color: probe.openapi.ok ? "var(--acc)" : "var(--red)" }}>
-            OpenAPI：{probe.openapi.ok ? `✓ 已连通，店铺 ${probe.openapi.probe_seller_count ?? "?"} 个` : `✗ ${probe.openapi.error}`}</span>}
-          {probe?.mcp && <span style={{ fontSize: "var(--fs-11)", color: "var(--t3)" }}>MCP：{probe.mcp.ok === false ? "未连通" : `工具 ${probe.mcp.tool_count ?? "?"} 个`}</span>}
-        </div>
-      </Card>}
 
       {/* ③ switches */}
       <Card title="③ 总开关">

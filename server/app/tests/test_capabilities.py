@@ -436,16 +436,14 @@ def test_operate_maps_value_state_reason(monkeypatch):
     assert seen["new_value"] == 12.5 and seen["rationale"] == "超支"
 
 
-def test_lingxing_token_is_bound_to_credentials(monkeypatch, tmp_path):
-    from app.services import lingxing_openapi as lo
-    monkeypatch.setattr(lo, "_token_path", lambda acct=None: tmp_path / "t.json")
-    cur = {"id": "A"}
-    monkeypatch.setattr(lo, "_appid", lambda acct=None: cur["id"])
-    monkeypatch.setattr(lo, "_secret", lambda acct=None: "s")
-    lo._save_token({"access_token": "旧"})
-    assert lo._load_token()["access_token"] == "旧"
-    cur["id"] = "B"
-    assert lo._load_token() == {}
+def test_lingxing_connection_state_is_bound_to_credentials():
+    from dataclasses import replace
+    from app.services import lingxing_mcp as lo, store_accounts
+
+    account = replace(store_accounts.primary(), mcp_key="first")
+    lo._mark(account)
+    assert lo.connection_state(account)["ok"] is True
+    assert lo.connection_state(replace(account, mcp_key="second"))["ok"] is None
 
 
 # ── 结果分页 ────────────────────────────────────────────────────────────────

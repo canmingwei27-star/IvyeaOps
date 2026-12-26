@@ -33,8 +33,7 @@ export type Dataset = {
 export type LingXingStatus = {
   key_present: boolean;
   url: string;
-  openapi_configured: boolean;
-  openapi_host: string;
+  mcp_configured: boolean;
   master_enabled: boolean;
   /** 配置里的写开关；`operate_active` 才是"此刻真的可写"（还要看没过期）。 */
   operate_enabled: boolean;

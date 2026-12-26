@@ -160,8 +160,13 @@ export async function oauthLogout(url: string): Promise<void> {
 
 /** 常用数据源预设：一键带出端点和鉴权方式。只放查证过真实端点的。 */
 export const SOURCE_PRESETS: {
-  id: string; name: string; url: string; auth: AuthMode; note: string; login?: string;
+  id: string; name: string; url: string; auth: AuthMode; note: string; login?: string; authName?: string;
 }[] = [
+  {
+    id: "sellfox", name: "赛狐 ERP", url: "https://api-mcp.sellfox.com/mcp",
+    auth: "header", authName: "X-MCP-Key",
+    note: "从赛狐 ERP 的 AI → MCP 复制密钥，保存后读取工具目录。",
+  },
   {
     id: "helium10", name: "Helium 10", url: "https://mcp.helium10.com/mcp", auth: "oauth",
     login: "用 Helium 10 账号登录",

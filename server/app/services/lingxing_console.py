@@ -55,8 +55,8 @@ _probe_task: "asyncio.Task | None" = None
 
 def _maybe_probe_connection(st: Dict[str, Any]) -> None:
     global _probe_task
-    from app.services import lingxing_openapi as lo
-    if not (st.get("openapi_configured") and st.get("master_enabled")):
+    from app.services import lingxing_mcp as lo
+    if not (st.get("mcp_configured") and st.get("master_enabled")):
         return
     conn = st.get("connection") or {}
     stale = conn.get("ok") is None or (time.time() - float(conn.get("checked_at") or 0)) > _PROBE_INTERVAL_S
@@ -71,8 +71,7 @@ class AccountBody(BaseModel):
     id: str = ""
     name: str = ""
     host: str = ""
-    appid: str = ""
-    secret: str = ""          # 编辑时留空 = 沿用原来的
+    mcp_key: str = ""
     enabled: bool = True
     provider: str = "lingxing"
 
@@ -82,7 +81,7 @@ class PrimaryNameBody(BaseModel):
 
 
 def _accounts_view() -> Dict[str, Any]:
-    from app.services import lingxing_openapi as lo
+    from app.services import lingxing_mcp as lo
     from app.services import store_accounts as sa
     rows = []
     for a in sa.all_accounts():
@@ -143,28 +142,16 @@ async def status() -> Dict[str, Any]:
 
 
 async def probe() -> Dict[str, Any]:
-    """Verify both backends end-to-end: OpenAPI (token + signed read) and, if an
-    X-Mcp-Key is configured, MCP (tools/list classified read/write)."""
-    out: Dict[str, Any] = {"openapi": None, "mcp": None}
-    from app.services import lingxing_openapi as lo
-    if lo.is_configured():
-        try:
-            out["openapi"] = await lx.openapi_verify(caller="probe")
-        except lx.LingXingError as e:
-            out["openapi"] = {"ok": False, "error": str(e)}
-    if lx._key():
-        try:
-            out["mcp"] = await lx.probe(caller="probe")
-        except lx.LingXingError as e:
-            out["mcp"] = {"ok": False, "error": str(e)}
-    if out["openapi"] is None and out["mcp"] is None:
-        raise ServiceError(status_code=400, detail="未配置任何领星后端（OpenAPI 凭证或 MCP key）")
-    return out
+    from app.services import lingxing_mcp
+    try:
+        return {"mcp": await lingxing_mcp.verify()}
+    except lingxing_mcp.LingXingMcpError as exc:
+        return {"mcp": {"ok": False, "error": str(exc)}}
 
 
 async def save_account(body: AccountBody) -> Dict[str, Any]:
     """新增 / 修改一个额外的领星账号，保存后立刻真换一次令牌，把结果一起带回去。"""
-    from app.services import lingxing_openapi as lo
+    from app.services import lingxing_mcp as lo
     from app.services import store_accounts as sa
     try:
         acct = sa.upsert(body.model_dump())
@@ -173,7 +160,7 @@ async def save_account(body: AccountBody) -> Dict[str, Any]:
     verify: Dict[str, Any]
     try:
         verify = await lo.verify(acct)
-    except lo.LingXingOpenAPIError as e:
+    except lo.LingXingMcpError as e:
         verify = {"ok": False, "error": str(e), "hint": lo.connection_hint(str(e))}
     except Exception as e:   # noqa: BLE001 — 网络层异常也要回给界面，而不是 500
         verify = {"ok": False, "error": f"{type(e).__name__}: {e}", "hint": lo.connection_hint(str(e))}
@@ -183,14 +170,14 @@ async def save_account(body: AccountBody) -> Dict[str, Any]:
 
 
 async def test_account(acc_id: str) -> Dict[str, Any]:
-    from app.services import lingxing_openapi as lo
+    from app.services import lingxing_mcp as lo
     from app.services import store_accounts as sa
     acct = sa.by_id(acc_id)
     if acct is None:
         raise ServiceError(status_code=404, detail="账号不存在")
     try:
         res = await lo.verify(acct)
-    except lo.LingXingOpenAPIError as e:
+    except lo.LingXingMcpError as e:
         res = {"ok": False, "error": str(e), "hint": lo.connection_hint(str(e))}
     except Exception as e:   # noqa: BLE001
         res = {"ok": False, "error": f"{type(e).__name__}: {e}", "hint": lo.connection_hint(str(e))}

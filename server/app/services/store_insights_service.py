@@ -30,7 +30,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.core import marketplaces as _mkt
 from app.services import lingxing_data as _data
-from app.services import lingxing_openapi as _openapi
+from app.services import lingxing_mcp as _openapi
 from app.services import lingxing_service as _gw
 
 logger = logging.getLogger("ivyea.services.store_insights")
