@@ -186,12 +186,3 @@ curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/IvyeaOps/main/scr
 [AGPL-3.0](LICENSE)。可自由使用、修改、自托管；若修改后作为网络服务提供给他人使用，须向这些用户提供对应源码（第 13 条）。
 版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
----
-
-## ☕ 请作者喝杯咖啡
-
-觉得好用的话，点个 Star 就是很大的支持；也欢迎请作者喝杯咖啡。
-
-<p align="center">
-  <img src="docs/assets/wechat-pay-qr.png" alt="微信收款码" width="240" />
-</p>
