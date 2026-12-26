@@ -125,7 +125,7 @@ curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/web1/main/scripts
 
 后端 FastAPI（Python），前端 React + Vite（TypeScript），后端直接托管前端构建产物。
 前后端按板块拆分，路由、服务、页面一一对应，新增一个板块就是加一组这三样再挂到导航上。
-功能分组和前后端代码入口见[功能模块目录](docs/FEATURE-MODULES.md)。目录结构与开发约定见 [`AGENTS.md`](AGENTS.md) 和 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
+改动前按[开发手册](docs/DEVELOPMENT.md)定位功能模块、代码入口和验证范围。目录分组见[功能模块目录](docs/FEATURE-MODULES.md)，开发约定见 [AGENTS.md](AGENTS.md) 和[贡献指南](CONTRIBUTING.md)。
 
 ---
 
