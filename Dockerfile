@@ -3,7 +3,7 @@
 # ═══════════════════════════════════════════════════════════════════
 
 # ── Stage 1: Frontend build ────────────────────────────────────────
-FROM node:20-alpine AS frontend-build
+FROM node:22-alpine AS frontend-build
 
 WORKDIR /build
 COPY client/package.json client/package-lock.json ./
@@ -26,7 +26,7 @@ RUN pip install --no-cache-dir -r server/requirements.txt
 
 # Built-in IvyeaAgent runtime (Agent + knowledge base + local retrieval).
 ARG IVYEA_AGENT_REPO=https://github.com/Hector-xue/ivyea-agent.git
-ARG IVYEA_AGENT_REF=main
+ARG IVYEA_AGENT_REF=v1.17.1
 RUN pip install --no-cache-dir "git+${IVYEA_AGENT_REPO}@${IVYEA_AGENT_REF}"
 
 # Copy backend source

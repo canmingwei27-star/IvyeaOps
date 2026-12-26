@@ -15,7 +15,6 @@
 /** 侧边栏分区。console/capability/automation 是新壳的一级项；tools/admin 收进「更多工具」。 */
 export type NavGroup = "console" | "capability" | "automation" | "tools" | "admin";
 
-/** 旧壳的分组标题 —— 回退时按它还原成改造前那四段。 */
 /**
  * 「全部工具」与旧壳侧栏的分段。2026-11 整改后收成三段：运营 / 知识 / 系统
  * （原「工具 / AI & 系统 / 小工具 / 管理」四段里，小工具只剩头程比价、管理里混着
@@ -270,15 +269,20 @@ export function canSee(b: BoardEntry, v: Visibility): boolean {
 
 export type NavSection = { title: string; items: BoardEntry[] };
 
-/** 旧壳侧边栏：改造前那四段，顺序与内容不变。 */
+/** 工作台侧栏沿用板块注册表和权限检查。 */
 export function classicSections(v: Visibility): NavSection[] {
   const order: LegacySection[] = ["运营", "知识", "系统"];
-  return order
-    .map((title) => ({
-      title,
-      items: READY.filter((b) => b.legacySection === title && canSee(b, v)),
-    }))
-    .filter((s) => s.items.length > 0);
+  const workspace: NavSection = {
+    title: "工作空间",
+    items: [
+      { to: "/workbench", label: "工作台", icon: "home", group: "console" },
+      ...primaryItems(v),
+    ],
+  };
+  return [workspace, ...order.map((title) => ({
+    title,
+    items: READY.filter((b) => b.legacySection === title && canSee(b, v)),
+  })).filter((section) => section.items.length > 0)];
 }
 
 /** 新壳侧边栏的一级项（任务台 / 能力市场 / 收件箱 / 待审批 / 自动化）。 */
@@ -323,9 +327,9 @@ export const SHELL_KEY = "ivyea-ops.shell";
 
 export function readShellMode(): ShellMode {
   try {
-    return localStorage.getItem(SHELL_KEY) === "classic" ? "classic" : "console";
+    return localStorage.getItem(SHELL_KEY) === "console" ? "console" : "classic";
   } catch {
-    return "console";
+    return "classic";
   }
 }
 
@@ -333,10 +337,7 @@ export function writeShellMode(mode: ShellMode): void {
   try { localStorage.setItem(SHELL_KEY, mode); } catch { /* ignore */ }
 }
 
-/**
- * 登录后的落地页。新外壳落到任务台；退回经典外壳的人还是落到运营驾驶舱 ——
- * 和改造前看到的第一屏一模一样。
- */
+/** 登录后按当前布局打开工作台或任务台。 */
 export function landingPath(): string {
-  return readShellMode() === "classic" ? "/dashboard" : "/console";
+  return readShellMode() === "classic" ? "/workbench" : "/console";
 }

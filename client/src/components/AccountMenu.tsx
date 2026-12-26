@@ -130,7 +130,7 @@ export default function AccountMenu(props: AccountMenuProps) {
               <button className="sb-menu-item" onClick={run(onToggleShell)}>
                 <i className="sb-menu-ic"><Icon name="layout" size={15} /></i>
                 <span className="sb-menu-label">布局</span>
-                <span className="sb-menu-tail">{isConsoleShell ? "任务台" : "经典"}<Icon name="swap" size={14} /></span>
+                <span className="sb-menu-tail">{isConsoleShell ? "任务台" : "工作台"}<Icon name="swap" size={14} /></span>
               </button>
               {isAdmin && (
                 <button className="sb-menu-item" onClick={run(() => openSettings())}>

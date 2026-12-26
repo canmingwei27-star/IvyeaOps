@@ -395,9 +395,8 @@ export default function MainLayout() {
     const next: ShellMode = isConsoleShell ? "classic" : "console";
     setShell(next);
     writeShellMode(next);
-    // 落地页跟着外壳走：切回经典就把停在任务台的人送回运营驾驶舱，反之亦然，
-    // 免得切完之后站在一个新外壳才有的页面上。
-    if (next === "classic" && location.pathname === "/console") navigate("/dashboard");
+    if (next === "classic" && location.pathname === "/console") navigate("/workbench");
+    if (next === "console" && location.pathname === "/workbench") navigate("/console");
   };
 
   const startNewTask = () => {
@@ -628,10 +627,10 @@ export default function MainLayout() {
             </>
           ) : (
             <>
-              {/* ── 旧壳：改造前的四段分组，逐条一致 ─────────────────────── */}
               {legacySections.map((sec, si) => (
                 <div key={sec.title}>
                   {si > 0 && divider}
+                  {!railCollapsed && <div className="sb-tools-group">{sec.title}</div>}
                   {sec.items.map(renderNavItem)}
                 </div>
               ))}
