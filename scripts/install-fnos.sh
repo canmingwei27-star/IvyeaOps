@@ -40,5 +40,7 @@ else
     printf '%s\n' '使用已有 .env；保留其中的端口、认证配置及站点地址。'
 fi
 
-docker compose up -d --build --wait --wait-timeout 240
+docker compose pull app || docker compose build app
+docker compose build updater
+docker compose up -d --no-build --wait --wait-timeout 240
 printf '\nIvyeaOps 已通过容器健康检查。新安装访问 %s；已有部署使用原地址。\n' "$origin"

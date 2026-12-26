@@ -101,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/IvyeaOps/main/scr
 
 首次安装会构建镜像并生成管理员密码。安装完成后，从同一地址打开 IvyeaOps。默认界面是分组侧栏和业务入口首页，可在账户菜单切换到任务台布局。
 
-已有 Docker 部署在原项目目录更新代码，保留 `.env` 和原 Compose 项目名，再运行 `docker compose up -d --build --wait`。已有显式设置 `PORT` 的部署继续使用原端口。原来依赖 `8080` 默认值的部署，如需保留地址，升级前在 `.env` 写入 `PORT=8080`。若浏览器地址有变化，将 `IVYEA_OPS_ALLOWED_ORIGINS` 同步为实际地址。工作台和智能体分别使用 `ivyea-ops-data` 与 `ivyea-agent-data` 卷。网站更新通过重新构建镜像完成。
+已有 Docker 部署在原项目目录更新代码，保留 `.env` 和原 Compose 项目名，再运行 `docker compose up -d --build --wait`。已有显式设置 `PORT` 的部署继续使用原端口。原来依赖 `8080` 默认值的部署，如需保留地址，升级前在 `.env` 写入 `PORT=8080`。若浏览器地址有变化，将 `IVYEA_OPS_ALLOWED_ORIGINS` 同步为实际地址。工作台和智能体分别使用 `ivyea-ops-data` 与 `ivyea-agent-data` 卷。更新助手上线后，可在左侧「系统更新」检查和安装新版，或开启自动安装。助手每 5 分钟检查已发布的镜像，更新前备份工作台与智能体数据，健康检查失败时恢复旧容器。
 
 在飞牛图形界面导入时选仓库的 `docker-compose.yml`，先创建同目录 `.env`，设置 `ADMIN_PASSWORD`、随机 `IVYEA_OPS_SECRET` 和浏览器使用的 `IVYEA_OPS_ALLOWED_ORIGINS`。可用 `PORT=3081` 指定宿主端口。
 

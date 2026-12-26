@@ -1,5 +1,6 @@
 services:
   app:
+    image: ghcr.io/canmingwei27-star/ivyeaops:latest
     build:
       context: .
       args:
@@ -11,6 +12,7 @@ services:
     volumes:
       - ivyea-ops-data:/app/data
       - ivyea-agent-data:/root/.ivyea
+      - update-state:/updates
     env_file:
       - .env
     environment:
@@ -22,7 +24,30 @@ services:
       retries: 5
       start_period: 90s
 
+  updater:
+    build:
+      context: .
+      dockerfile: deploy/docker/updater/Dockerfile
+    container_name: ivyea-ops-updater
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      UPDATE_AUTO_DEFAULT: ${UPDATE_AUTO_DEFAULT:-true}
+      UPDATE_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-ivyea-ops}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - update-state:/updates
+      - update-backups:/backups
+
 volumes:
   ivyea-ops-data:
     driver: local
   ivyea-agent-data:
+  update-state:
+    name: ivyea-ops-update-state
+  update-backups:
+    name: ivyea-ops-update-backups

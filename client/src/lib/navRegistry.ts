@@ -68,6 +68,10 @@ export type BoardEntry = {
  * 侧边栏必须和改造前长得一模一样。
  */
 export const BOARDS: BoardEntry[] = [
+  {
+    to: "/system-updates", icon: "settings", label: "系统更新", desc: "检查镜像、更新进度和自动安装",
+    group: "admin", legacySection: "系统", pathLabel: "~/系统更新", admin: true,
+  },
   // ── 新壳一级项 ────────────────────────────────────────────────────────────
   {
     to: "/console", icon: "console", label: "任务台", group: "console",

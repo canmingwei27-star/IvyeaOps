@@ -20,6 +20,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
+ARG IMAGE_REVISION=local
+LABEL org.opencontainers.image.source="https://github.com/canmingwei27-star/IvyeaOps" \
+      org.opencontainers.image.revision=$IMAGE_REVISION \
+      org.opencontainers.image.version=$IMAGE_REVISION \
+      io.ivyea-ops.data-schema="1"
+
 # Python dependencies for IvyeaOps
 COPY server/requirements.txt ./server/requirements.txt
 RUN pip install --no-cache-dir -r server/requirements.txt

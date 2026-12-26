@@ -1,6 +1,7 @@
 from fastapi import Depends, FastAPI
 
 from app.core.security import require_admin, require_module
+from app.features.system import updates
 from app.routers import auth
 from app.routers import autofix as autofix_router
 from app.routers import connections as connections_router
@@ -35,6 +36,7 @@ def register_routes(app: FastAPI) -> None:
     app.include_router(projects_router.router, prefix="/api", tags=["projects"], dependencies=_ADMIN)
     app.include_router(git_router.router, prefix="/api", tags=["git"], dependencies=_ADMIN)
     app.include_router(setup_router.router, prefix="/api", tags=["setup"], dependencies=_ADMIN)
+    app.include_router(updates.router, prefix="/api/system-updates", tags=["system-updates"], dependencies=_ADMIN)
     app.include_router(autofix_router.router, prefix="/api", tags=["autofix"], dependencies=_ADMIN)
     app.include_router(connections_router.router, prefix="/api", tags=["connections"])
     app.include_router(help_router.router, prefix="/api", tags=["help"])
