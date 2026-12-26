@@ -96,7 +96,7 @@
 在飞牛开启 Docker 后，从 SSH 进入用于保存项目的共享目录。将下方 `nas.local` 换成浏览器实际访问的 NAS 主机名或 IP，然后执行：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/web1/main/scripts/install-fnos.sh | sh -s -- http://127.0.0.1:3081
+curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/web1/main/scripts/install-fnos.sh | sh -s -- http://nas.local:3081
 ```
 
 首次安装会构建镜像并生成管理员密码。安装完成后，从同一地址打开 web1。默认界面是分组侧栏和业务入口首页，可在账户菜单切换到任务台布局。
@@ -105,7 +105,7 @@ curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/web1/main/scripts
 
 在飞牛图形界面导入时选仓库的 `docker-compose.yml`，先创建同目录 `.env`，设置 `ADMIN_PASSWORD`、随机 `IVYEA_OPS_SECRET` 和浏览器使用的 `IVYEA_OPS_ALLOWED_ORIGINS`。可用 `PORT=3081` 指定宿主端口。
 
-详细安装、更新和迁移见[飞牛部署手册](docs/INSTALL.md)，常见问题见[排障手册](docs/TROUBLESHOOTING.md)。
+新设备首次安装、自动更新和数据迁移见[飞牛部署手册](docs/INSTALL.md)，常见问题见[排障手册](docs/TROUBLESHOOTING.md)。
 
 ---
 

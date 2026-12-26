@@ -1,43 +1,64 @@
-# 飞牛 fnOS Docker 部署
+# web1 部署手册 · 新设备从零搭建
 
-web1 使用 Docker Compose 部署。镜像在 NAS 上构建，访问端口默认是 `3081`。
+web1 使用飞牛 fnOS 的 Docker Compose。新设备默认通过 `3081` 提供网页访问。以下步骤适用于空白部署，有旧数据时见[迁移到新设备](#5-迁移到新设备)。
 
-## 首次安装
+## 0. 新设备前提
 
-在飞牛启用 Docker。通过 SSH 打开用于存放项目的共享目录，把下面的 `nas.local` 换成浏览器实际访问的 NAS 主机名或 IP。
+在飞牛启用 Docker 和 SSH。用可以运行 Docker 的账号登录，在有写权限的共享目录执行安装。确认设备有 `docker compose`、`git`、`curl` 和 `openssl`，并能访问 GitHub 与 GHCR。首次安装优先拉取镜像，拉取失败时还需要访问基础镜像和构建依赖源。
+
+```sh
+docker compose version
+docker info
+```
+
+## 1. 一键安装网站
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/web1/main/scripts/install-fnos.sh | sh -s -- http://nas.local:3081
 ```
 
-脚本会生成管理员密码和稳定的会话密钥。记下终端中的初始密码，以 `admin` 登录。首次构建需要 NAS 可访问镜像源、依赖源和 GitHub。
+把 `nas.local` 换成浏览器实际使用的**新设备 IP 或主机名**。安装脚本在当前目录下创建 `web1/`，生成管理员密码和会话密钥，并启动网站及更新助手。在浏览器打开同一地址，用 `admin` 和终端显示的初始密码登录。
 
-在飞牛 Web 界面操作时，从仓库导入 `docker-compose.yml`，在同目录创建 `.env`。填写 `PORT=3081`、`ADMIN_PASSWORD`、随机的 `IVYEA_OPS_SECRET`，以及和浏览器地址一致的 `IVYEA_OPS_ALLOWED_ORIGINS`。
+## 2. 通过飞牛 Docker 界面安装
 
-## 更新
+下载仓库后，在项目目录创建 `.env`，再从飞牛 Docker 项目管理中导入 `docker-compose.yml`。先将下方示例中的密码、会话密钥和站点地址替换为自己的值。随机密钥可用 `openssl rand -hex 32` 生成。
 
-进入原项目目录，保留原项目名和 `.env`，然后执行：
-
-```sh
-git pull --ff-only
-docker compose up -d --build --wait
-docker compose ps
+```dotenv
+PORT=3081
+ADMIN_PASSWORD=替换成独立的管理员密码
+IVYEA_OPS_SECRET=替换成随机会话密钥
+IVYEA_OPS_ALLOWED_ORIGINS=http://nas.local:3081
 ```
 
-已有部署使用 `.env` 中的 `PORT`。原先依赖 `8080` 默认值的部署，如需保留地址，先在 `.env` 写入 `PORT=8080`。更换浏览器地址时，一并更新 `IVYEA_OPS_ALLOWED_ORIGINS`。
+如果端口已被占用，可以在这个安装方式中修改 `PORT`，并同步修改 `IVYEA_OPS_ALLOWED_ORIGINS` 和浏览器访问地址。项目根目录的 `.env` 含凭据，应限制访问权限。
 
-## 数据与迁移
+## 3. 验证清单
 
-- `ivyea-ops-data` 保存工作台数据库、凭据配置和上传文件。
+在项目目录运行：
+
+```sh
+docker compose ps
+curl -fsS http://127.0.0.1:3081/api/health
+```
+
+健康检查通过后，从另一台设备访问网页并登录，在「系统更新」确认更新助手在线。遇到问题可查看 `docker compose logs --tail=100 app updater`，常见问题见[排障手册](TROUBLESHOOTING.md)。
+
+## 4. 数据卷与网页自动更新
+
+- `ivyea-ops-data` 保存工作台 SQLite、凭据配置和上传文件。当前安装流程无需 MySQL，MySQL 切换状态见[迁移说明](MYSQL-MIGRATION.md)。
 - `ivyea-agent-data` 保存 IvyeaAgent 的知识库、模型和本地配置。
-- 备份两份卷以及根目录的 `.env`。保留 `.env` 的访问权限，卷中的隐藏文件也需要备份。
-- 从旧环境迁移时，先用工作台的带口令备份功能保存业务数据，再在飞牛部署中恢复。若原环境使用 IvyeaAgent 知识库，另备份其数据目录并迁入对应卷。见[运维手册](OPERATIONS.md)。
+- `web1-update-state` 保存更新状态，`web1-update-backups` 保存更新前备份。Docker 管理镜像和数据卷的实际存放位置。
+- 在左侧「系统更新」可检查、安装或停止下载。助手默认每 5 分钟检查已发布的镜像，可在网页开关自动安装。
+- 首次安装和自动更新使用 `ghcr.io/canmingwei27-star/web1:latest`。助手镜像是 `ghcr.io/canmingwei27-star/web1-updater:latest`。助手独立访问 Docker socket，网站通过状态卷提交更新请求。
+- 更换容器前会备份两个业务卷。健康检查失败时会恢复旧容器，备份用于需要时单独恢复数据。数据格式有变化时，按迁移要求手动升级。
 
-核对容器状态和日志可运行 `docker compose ps` 及 `docker compose logs --tail=100 app`。
+## 5. 迁移到新设备
 
-## 网页系统更新
+先从旧设备保存带口令的工作台备份、IvyeaAgent 数据以及需要保留的启动配置。新设备安装并启动后，通过工作台的备份恢复功能导入业务数据。IvyeaAgent 数据另行恢复到对应的卷。恢复后核对登录、数据和业务页面，再切换入口。详细步骤见[运维手册](OPERATIONS.md)。
 
-已有部署在原 Compose 项目目录更新配置一次。在 `.env` 写明原 Compose 项目名（例如 `COMPOSE_PROJECT_NAME=ivyea-ops`）以继续使用原数据卷，保留原 `.env` 配置，运行：
+## 附录：已有部署补装或更新助手
+
+在原 Compose 项目目录更新安装配置，保留原项目名、数据卷和 `.env`。从旧版项目名迁移时，可在 `.env` 写明原来的 `COMPOSE_PROJECT_NAME`，让 Compose 继续识别原项目的数据卷。
 
 ```sh
 git pull --ff-only
@@ -46,9 +67,3 @@ docker compose pull updater || docker compose build updater
 docker compose up -d --no-build updater
 docker compose up -d --no-build --wait app
 ```
-
-管理员登录后，进入「系统更新」查看当前版本、检查更新、安装、停止下载或打开自动安装。默认每 5 分钟检查 GHCR 镜像。首次安装会优先拉取镜像，拉不到时改为从源码构建。自动更新需要 NAS 能匿名读取 `ghcr.io/canmingwei27-star/web1:latest`。更新助手镜像是 `ghcr.io/canmingwei27-star/web1-updater:latest`。
-
-更新助手单独访问 Docker socket，网站容器只通过 `web1-update-state` 卷提交请求。助手检查容器名、镜像、Compose 项目标识和两个持久化挂载。替换前停止网站，将两个数据卷备份到 `web1-update-backups`，保留最近 5 组，每个归档最多 4 GiB。新版健康检查失败会恢复旧容器。备份可用于单独恢复数据，容器回滚不会自动覆盖数据卷。数据格式标签变化时需手动迁移。
-
-查看助手日志可运行 `docker compose logs --tail=100 updater`。停止助手使用 `docker compose stop updater`，网站仍可访问。
