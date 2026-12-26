@@ -128,38 +128,6 @@ curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/IvyeaOps/main/scr
 
 ---
 
-## 商业合作
-
-需要以下服务，可以联系作者：
-
-- **私有化部署**：装到你公司的服务器或电脑上，接通领星，配好团队账号和权限
-- **定制开发**：对接你们自己的 ERP 和数据源，定制报表、流程和板块
-- **二次开发支持**：你们自己的技术团队改代码时，提供架构讲解和问题排查
-
-联系方式：关注下方公众号，留言「商业合作」，写明需求和现有环境。
-
----
-
-## 交流与反馈
-
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/assets/wechat-group-qr.png" alt="Ivyea 微信交流群二维码" width="260" />
-      <br />
-      <strong>微信群：Ivyea 的精神股东们</strong>
-      <br />
-      <sub>用户互助、交流运营经验、提改进建议</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/assets/wechat-official-account-qr.jpg" alt="Ivyea 公众号二维码" width="200" />
-      <br />
-      <strong>公众号</strong>
-      <br />
-      <sub>群二维码失效时，关注后获取最新版</sub>
-    </td>
-  </tr>
-</table>
 
 **提问和报 Bug**：先查 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) 和已有
 [Issue](https://github.com/Hector-xue/IvyeaOps/issues)；还没解决就提 Issue，附上**诊断包**（系统配置页一键导出，不含密钥和店铺数据）、复现步骤和版本号。
@@ -180,9 +148,4 @@ curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/IvyeaOps/main/scr
 - CloudCLI UI (https://github.com/siteboon/claudecodeui) —— 「外部智能体」板块移植自该项目（AGPL-3.0）。本项目对其做了修改，并非 CloudCLI UI 原版。
 - [Hermes Agent](https://github.com/NousResearch/hermes-agent)（NousResearch）—— 可选的外部智能体，作为独立程序调用，未内置其源码。
 - FastAPI · React · Vite · xterm.js 等开源项目。
-
-## 许可证
-
-[AGPL-3.0](LICENSE)。可自由使用、修改、自托管；若修改后作为网络服务提供给他人使用，须向这些用户提供对应源码（第 13 条）。
-版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
