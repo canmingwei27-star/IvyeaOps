@@ -1,7 +1,7 @@
 {
-  "name": "Ivyea · 运营工作台",
-  "short_name": "Ivyea",
-  "description": "IvyeaOps 运营工作台：Bot 中控、任务台、收件箱",
+  "name": "web1 · 运营工作台",
+  "short_name": "web1",
+  "description": "web1 运营工作台：Bot 中控、任务台、收件箱",
   "lang": "zh-CN",
   "start_url": "/",
   "scope": "/",

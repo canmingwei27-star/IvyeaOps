@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 ARG IMAGE_REVISION=local
-LABEL org.opencontainers.image.source="https://github.com/canmingwei27-star/IvyeaOps" \
+LABEL org.opencontainers.image.source="https://github.com/canmingwei27-star/web1" \
       org.opencontainers.image.revision=$IMAGE_REVISION \
       org.opencontainers.image.version=$IMAGE_REVISION \
       io.ivyea-ops.data-schema="1"

@@ -1,11 +1,13 @@
+name: web1
+
 services:
   app:
-    image: ghcr.io/canmingwei27-star/ivyeaops:latest
+    image: ghcr.io/canmingwei27-star/web1:latest
     build:
       context: .
       args:
         IVYEA_AGENT_REF: ${IVYEA_AGENT_REF:-v1.17.1}
-    container_name: ivyea-ops
+    container_name: web1
     restart: unless-stopped
     ports:
       - "${PORT:-3081}:80"
@@ -25,10 +27,11 @@ services:
       start_period: 90s
 
   updater:
+    image: ghcr.io/canmingwei27-star/web1-updater:latest
     build:
       context: .
       dockerfile: deploy/docker/updater/Dockerfile
-    container_name: ivyea-ops-updater
+    container_name: web1-updater
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -37,7 +40,7 @@ services:
       - no-new-privileges:true
     environment:
       UPDATE_AUTO_DEFAULT: ${UPDATE_AUTO_DEFAULT:-true}
-      UPDATE_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-ivyea-ops}
+      UPDATE_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-web1}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - update-state:/updates
@@ -48,6 +51,6 @@ volumes:
     driver: local
   ivyea-agent-data:
   update-state:
-    name: ivyea-ops-update-state
+    name: web1-update-state
   update-backups:
-    name: ivyea-ops-update-backups
+    name: web1-update-backups

@@ -4,7 +4,7 @@ import {DockerEngine} from './engine.mjs';
 import {UpdateAgent,readJson,sleep} from './core.mjs';
 
 const agent=new UpdateAgent(new DockerEngine(),{
- target:'ivyea-ops',project:process.env.UPDATE_COMPOSE_PROJECT||'ivyea-ops',
+ target:'web1',project:process.env.UPDATE_COMPOSE_PROJECT||'web1',
 });
 const filenames=async()=> (await readdir(agent.stateDir))
  .filter(f=>/^request-\d{13}-[a-f0-9-]{36}\.json$/.test(f)).sort();

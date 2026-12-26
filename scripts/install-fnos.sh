@@ -15,12 +15,12 @@ docker compose version >/dev/null || die '需要 Docker Compose v2。'
 docker info >/dev/null || die 'Docker 未运行，或当前帐号没有 Docker 权限。'
 
 if [ ! -f docker-compose.yml ] || [ ! -f deploy/docker/entrypoint.sh ]; then
-    if [ ! -d ivyea-ops ]; then
-        git clone --depth 1 https://github.com/canmingwei27-star/IvyeaOps.git ivyea-ops
+    if [ ! -d web1 ]; then
+        git clone --depth 1 https://github.com/canmingwei27-star/web1.git web1
     fi
-    cd ivyea-ops
+    cd web1
 fi
-[ -f docker-compose.yml ] && [ -f deploy/docker/entrypoint.sh ] || die '当前目录不是 IvyeaOps。'
+[ -f docker-compose.yml ] && [ -f deploy/docker/entrypoint.sh ] || die '当前目录不是 web1。'
 
 if [ ! -e .env ]; then
     password=$(openssl rand -hex 16)
@@ -41,6 +41,6 @@ else
 fi
 
 docker compose pull app || docker compose build app
-docker compose build updater
+docker compose pull updater || docker compose build updater
 docker compose up -d --no-build --wait --wait-timeout 240
-printf '\nIvyeaOps 已通过容器健康检查。新安装访问 %s；已有部署使用原地址。\n' "$origin"
+printf '\nweb1 已通过容器健康检查。新安装访问 %s；已有部署使用原地址。\n' "$origin"

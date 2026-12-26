@@ -263,9 +263,9 @@ function AgentRow({
 function StepWelcome({ onNext }: { onNext: () => void }) {
   return (
     <>
-      <div style={S.title}>欢迎使用 IvyeaOps</div>
+      <div style={S.title}>欢迎使用 web1</div>
       <div style={S.sub}>
-        IvyeaOps 是一个自托管的运营工作台，集成了 AI Agent、市场调研、广告审计、
+        web1 是一个自托管的运营工作台，集成了 AI Agent、市场调研、广告审计、
         Listing 生成、知识库等功能。<br /><br />
         这个向导将帮你完成初始配置，只需 2 分钟。
       </div>
@@ -589,7 +589,7 @@ function StepDone({ onFinish }: { onFinish: () => void }) {
         <div style={{ fontSize: 40, marginBottom: 16 }}>✓</div>
         <div style={{ ...S.title, textAlign: "center" }}>配置完成</div>
         <div style={{ ...S.sub, textAlign: "center" }}>
-          IvyeaOps 已就绪。随时可以在「系统配置」页修改或补充任何设置。
+          web1 已就绪。随时可以在「系统配置」页修改或补充任何设置。
         </div>
         <div
           style={{

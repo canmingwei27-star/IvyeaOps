@@ -55,12 +55,23 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - name: Publish web1 updater
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/updater/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/canmingwei27-star/web1-updater:${{ github.sha }}
+            ${{ github.ref_name == 'main' && 'ghcr.io/canmingwei27-star/web1-updater:latest' || '' }}
+      - name: Publish web1 website
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: IMAGE_REVISION=${{ github.sha }}
           tags: |
-            ghcr.io/canmingwei27-star/ivyeaops:${{ github.sha }}
-            ${{ github.ref_name == 'main' && 'ghcr.io/canmingwei27-star/ivyeaops:latest' || '' }}
+            ghcr.io/canmingwei27-star/web1:${{ github.sha }}
+            ${{ github.ref_name == 'main' && 'ghcr.io/canmingwei27-star/web1:latest' || '' }}

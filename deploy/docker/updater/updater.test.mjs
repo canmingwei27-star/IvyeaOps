@@ -7,9 +7,9 @@ import {UpdateAgent, updatePayload, validateTarget, WEBSITE_IMAGE} from './core.
 
 function target(){
  return {
-  Id:'abcdefabcdef0000',Name:'/ivyea-ops',
+  Id:'abcdefabcdef0000',Name:'/web1',
   Config:{Image:WEBSITE_IMAGE,Env:['APP_CONFIG=keep'],Labels:{
-   'com.docker.compose.project':'ivyea-ops','com.docker.compose.service':'app',
+   'com.docker.compose.project':'web1','com.docker.compose.service':'app',
   }},
   HostConfig:{Binds:[],PortBindings:{'80/tcp':[{HostPort:'3081'}]}},
   Mounts:[
@@ -21,10 +21,10 @@ function target(){
 
 test('target identity and both persistent volumes are required',()=>{
  const current=target();
- validateTarget(current,'ivyea-ops','ivyea-ops');
- assert.throws(()=>validateTarget(current,'ivyea-ops','other'));
+ validateTarget(current,'web1','web1');
+ assert.throws(()=>validateTarget(current,'web1','other'));
  current.Mounts.pop();
- assert.throws(()=>validateTarget(current,'ivyea-ops','ivyea-ops'));
+ assert.throws(()=>validateTarget(current,'web1','web1'));
 });
 
 test('replacement preserves service configuration, port and data mounts',()=>{
@@ -71,14 +71,14 @@ test('an unhealthy replacement restarts the original container',async ()=>{
   const calls=[];
   const engine={
    inspect:async id=>{
-    if(id===old.Id||old.Name==='/ivyea-ops'&&id==='ivyea-ops')return old;
-    if(candidate&&(id===candidate.Id||id==='ivyea-ops'))return candidate;
+    if(id===old.Id||old.Name==='/web1'&&id==='web1')return old;
+    if(candidate&&(id===candidate.Id||id==='web1'))return candidate;
     throw Object.assign(new Error('missing'),{status:404});
    },
    negotiate:async()=>{},
    pull:async()=>{},
    image:async image=>({Id:image===WEBSITE_IMAGE?'new-image':'old-image',Config:{Labels:{
-    'org.opencontainers.image.source':'https://github.com/canmingwei27-star/IvyeaOps',
+    'org.opencontainers.image.source':'https://github.com/canmingwei27-star/web1',
     'io.ivyea-ops.data-schema':'1',
    }}}),
    stop:async id=>{(id===old.Id?old:candidate).State.Running=false;},
@@ -94,7 +94,7 @@ test('an unhealthy replacement restarts the original container',async ()=>{
   const agent=new UpdateAgent(engine,{stateDir:dir,backupDir:dir});
   await agent.init();
   await agent.install();
-  assert.equal(old.Name,'/ivyea-ops');
+  assert.equal(old.Name,'/web1');
   assert.equal(old.State.Running,true);
   assert.deepEqual(calls,['new-id',old.Id]);
   assert.equal(agent.state.phase,'rolled_back');
