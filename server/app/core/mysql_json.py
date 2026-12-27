@@ -6,25 +6,11 @@ from contextlib import closing
 import json
 import os
 
+from app.core import mysql_store
+
 
 def enabled():
-    return os.getenv("WEB1_MYSQL_SETTINGS") == "1"
-
-
-def _connect():
-    import pymysql
-
-    return pymysql.connect(
-        host=os.environ["DB_HOST"],
-        port=int(os.getenv("DB_PORT", "3306")),
-        user=os.environ["DB_USER"],
-        password=os.environ["DB_PASSWORD"],
-        database=os.environ["DB_NAME"],
-        charset="utf8mb4",
-        connect_timeout=5,
-        read_timeout=10,
-        write_timeout=10,
-    )
+    return mysql_store.enabled() or os.getenv("WEB1_MYSQL_SETTINGS") == "1"
 
 
 def _seed(cur, key, load_seed):
@@ -50,7 +36,7 @@ def _seed(cur, key, load_seed):
 
 
 def read(key, load_seed):
-    with closing(_connect()) as conn, conn.cursor() as cur:
+    with closing(mysql_store.connect()) as conn, conn.cursor() as cur:
         _seed(cur, key, load_seed)
         cur.execute("SELECT document FROM web1_kv WHERE document_key=%s", (key,))
         document = json.loads(cur.fetchone()[0])
@@ -59,7 +45,7 @@ def read(key, load_seed):
 
 
 def update(key, load_seed, change):
-    with closing(_connect()) as conn, conn.cursor() as cur:
+    with closing(mysql_store.connect()) as conn, conn.cursor() as cur:
         _seed(cur, key, load_seed)
         cur.execute("SELECT document FROM web1_kv WHERE document_key=%s FOR UPDATE", (key,))
         document, result = change(json.loads(cur.fetchone()[0]))

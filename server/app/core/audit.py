@@ -27,6 +27,8 @@ import time
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from app.core import mysql_store
+
 logger = logging.getLogger("ivyea.core.audit")
 
 _MIGRATIONS: tuple = ()
@@ -44,7 +46,9 @@ def _db_path() -> Path:
     return Path(settings.data_dir) / "audit.sqlite3"
 
 
-def _connect() -> sqlite3.Connection:
+def _connect():
+    if mysql_store.enabled():
+        return mysql_store.transaction()
     path = _db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), isolation_level=None, timeout=10.0)
@@ -55,6 +59,26 @@ def _connect() -> sqlite3.Connection:
 
 
 def init_db() -> None:
+    if mysql_store.enabled():
+        with _connect() as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS audit_log (
+                    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                    ts BIGINT NOT NULL,
+                    actor_id TEXT,
+                    actor_name VARCHAR(320),
+                    module VARCHAR(191) NOT NULL,
+                    action TEXT NOT NULL,
+                    target TEXT,
+                    outcome TEXT NOT NULL,
+                    detail TEXT,
+                    request_id TEXT,
+                    INDEX idx_audit_ts (ts DESC),
+                    INDEX idx_audit_module (module, ts DESC),
+                    INDEX idx_audit_actor (actor_name, ts DESC)
+                ) ENGINE=InnoDB
+            """)
+        return
     with _connect() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS audit_log (
@@ -159,7 +183,7 @@ def query(
 def modules() -> list[str]:
     try:
         with _connect() as conn:
-            return [r[0] for r in conn.execute(
+            return [dict(r)["module"] for r in conn.execute(
                 "SELECT DISTINCT module FROM audit_log ORDER BY module")]
     except sqlite3.Error:
         return []

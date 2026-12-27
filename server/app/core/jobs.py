@@ -30,6 +30,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from app.core import mysql_store
+
 logger = logging.getLogger("ivyea.core.jobs")
 
 # 任务状态。沿用各子系统已有的词汇，只多一个 orphaned。
@@ -52,7 +54,9 @@ def _db_path() -> Path:
     return Path(settings.data_dir) / "jobs.sqlite3"
 
 
-def _connect() -> sqlite3.Connection:
+def _connect():
+    if mysql_store.enabled():
+        return mysql_store.transaction()
     path = _db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), isolation_level=None, timeout=10.0)
@@ -63,6 +67,32 @@ def _connect() -> sqlite3.Connection:
 
 
 def init_db() -> None:
+    if mysql_store.enabled():
+        with _connect() as conn:
+            conn.execute("""
+        CREATE TABLE IF NOT EXISTS jobs (
+            id VARCHAR(191) PRIMARY KEY,
+            kind VARCHAR(191) NOT NULL,
+            payload LONGTEXT NOT NULL DEFAULT ('{}'),
+            status VARCHAR(32) NOT NULL,
+            progress DOUBLE NOT NULL DEFAULT 0,
+            message TEXT NOT NULL DEFAULT (''),
+            result LONGTEXT,
+            error TEXT,
+            owner_id TEXT,
+            attempt INT NOT NULL DEFAULT 0,
+            max_attempts INT NOT NULL DEFAULT 1,
+            retriable INT NOT NULL DEFAULT 1,
+            lease_until BIGINT,
+            created_at BIGINT NOT NULL,
+            started_at BIGINT,
+            finished_at BIGINT,
+            request_id TEXT,
+            INDEX idx_jobs_status (status, kind),
+            INDEX idx_jobs_created (created_at DESC)
+        ) ENGINE=InnoDB
+            """)
+        return
     with _connect() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS jobs (
@@ -269,7 +299,8 @@ def recover_orphans() -> dict:
     with _connect() as conn:
         rows = conn.execute(
             "SELECT id, retriable, attempt, max_attempts FROM jobs"
-            " WHERE status=? AND (lease_until IS NULL OR lease_until < ?)",
+            " WHERE status=? AND (lease_until IS NULL OR lease_until < ?)"
+            + (" FOR UPDATE" if mysql_store.enabled() else ""),
             (RUNNING, now),
         ).fetchall()
         for r in rows:

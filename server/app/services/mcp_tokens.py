@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.core import mysql_store
+
 logger = logging.getLogger("ivyea.services.mcp_tokens")
 
 SCOPES = ("read", "write")
@@ -36,7 +38,9 @@ def _db() -> Path:
     return Path(settings.data_dir) / "mcp_tokens.sqlite3"
 
 
-def _connect() -> sqlite3.Connection:
+def _connect():
+    if mysql_store.enabled():
+        return mysql_store.transaction()
     path = _db()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), isolation_level=None, timeout=10.0)
@@ -46,6 +50,22 @@ def _connect() -> sqlite3.Connection:
 
 
 def init_db() -> None:
+    if mysql_store.enabled():
+        with _connect() as conn:
+            conn.execute("""
+        CREATE TABLE IF NOT EXISTS mcp_tokens (
+            id VARCHAR(32) PRIMARY KEY,
+            name TEXT NOT NULL,
+            token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+            scopes TEXT NOT NULL DEFAULT ('read'),
+            created_at BIGINT NOT NULL,
+            expires_at BIGINT,
+            last_used_at BIGINT,
+            last_used_ip TEXT NOT NULL DEFAULT (''),
+            revoked INT NOT NULL DEFAULT 0
+        ) ENGINE=InnoDB
+            """)
+        return
     with _connect() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS mcp_tokens (

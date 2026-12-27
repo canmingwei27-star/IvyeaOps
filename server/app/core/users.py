@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 
 import bcrypt
 
+from app.core import mysql_store
 from app.core.config import settings
 
 _DB = settings.data_dir / "users.sqlite3"
@@ -25,7 +26,9 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 VALID_STATUS = ("pending", "active", "suspended")
 
 
-def _connect() -> sqlite3.Connection:
+def _connect():
+    if mysql_store.enabled():
+        return mysql_store.transaction()
     conn = sqlite3.connect(str(_DB), isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -39,6 +42,22 @@ _MIGRATIONS: tuple = ()
 
 
 def init_db() -> None:
+    if mysql_store.enabled():
+        with _connect() as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                    email VARCHAR(320) COLLATE utf8mb4_0900_bin UNIQUE NOT NULL,
+                    password_hash VARCHAR(128) NOT NULL,
+                    role VARCHAR(32) NOT NULL DEFAULT 'user',
+                    status VARCHAR(32) NOT NULL DEFAULT 'pending',
+                    created_at BIGINT NOT NULL,
+                    approved_at BIGINT,
+                    position TEXT NOT NULL,
+                    permissions TEXT NOT NULL
+                ) ENGINE=InnoDB
+            """)
+        return
     with _connect() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -89,7 +108,7 @@ def valid_email(email: str) -> bool:
 
 def create_user(email: str, password: str) -> Dict[str, Any]:
     email = email.strip().lower()
-    if not valid_email(email):
+    if len(email) > 320 or not valid_email(email):
         raise ValueError("邮箱格式不正确")
     if len(password) < 8:
         raise ValueError("密码至少 8 位")
@@ -98,10 +117,18 @@ def create_user(email: str, password: str) -> Dict[str, Any]:
         exists = conn.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone()
         if exists:
             raise ValueError("该邮箱已注册")
-        cur = conn.execute(
-            "INSERT INTO users (email,password_hash,role,status,created_at) VALUES (?,?,?,?,?)",
-            (email, _hash(password), "user", "pending", now),
-        )
+        try:
+            cur = conn.execute(
+                "INSERT INTO users (email,password_hash,role,status,created_at,position,permissions)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (email, _hash(password), "user", "pending", now, "", "[]"),
+            )
+        except Exception as exc:
+            if isinstance(exc, sqlite3.IntegrityError) or (
+                mysql_store.enabled() and exc.args and exc.args[0] == 1062
+            ):
+                raise ValueError("该邮箱已注册") from exc
+            raise
         uid = cur.lastrowid
         return {"id": uid, "email": email, "role": "user", "status": "pending"}
 
