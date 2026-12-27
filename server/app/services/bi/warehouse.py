@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional
 
+from app.core import mysql_store
 from app.core.config import settings
 
 #: 可求和的指标（金额 / 数量）。列名直接用领星字段名，对照文档不用再翻译一层。
@@ -73,6 +74,54 @@ _SCHEMA = [
     )""",
 ]
 
+_MYSQL_SCHEMA = (
+    f"""
+    CREATE TABLE IF NOT EXISTS bi_asin_daily (
+        day CHAR(10) NOT NULL,
+        sid BIGINT NOT NULL,
+        asin VARCHAR(32) NOT NULL,
+        parent_asin VARCHAR(32) NOT NULL,
+        item_name TEXT NOT NULL,
+        image TEXT NOT NULL,
+        currency VARCHAR(16) NOT NULL,
+        {", ".join(f"{metric} DOUBLE NOT NULL DEFAULT 0" for metric in SUM_METRICS)},
+        {", ".join(f"{metric} DOUBLE" for metric in POINT_METRICS)},
+        PRIMARY KEY (day, sid, asin),
+        INDEX idx_bi_daily_sid_day (sid, day),
+        INDEX idx_bi_daily_asin (asin, day)
+    ) ENGINE=InnoDB
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS bi_sync_days (
+        sid BIGINT NOT NULL,
+        day CHAR(10) NOT NULL,
+        currency VARCHAR(16) NOT NULL,
+        status VARCHAR(16) NOT NULL,
+        `rows` BIGINT NOT NULL,
+        error TEXT NOT NULL,
+        synced_at DOUBLE NOT NULL,
+        PRIMARY KEY (sid, day)
+    ) ENGINE=InnoDB
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS bi_stores (
+        sid BIGINT PRIMARY KEY,
+        name TEXT NOT NULL,
+        country VARCHAR(64) NOT NULL,
+        currency VARCHAR(16) NOT NULL,
+        updated DOUBLE NOT NULL,
+        group_key TEXT NOT NULL,
+        group_name TEXT NOT NULL,
+        erp_name TEXT NOT NULL
+    ) ENGINE=InnoDB
+    """,
+)
+
+
+def _replace():
+    return "REPLACE INTO" if mysql_store.enabled() else "INSERT OR REPLACE INTO"
+
+
 _inited: set = set()
 
 
@@ -81,7 +130,18 @@ def db_path() -> Path:
 
 
 @contextmanager
-def connect() -> Iterator[sqlite3.Connection]:
+def connect() -> Iterator:
+    if mysql_store.enabled():
+        from os import environ
+
+        key = (environ["DB_HOST"], environ.get("DB_PORT", "3306"), environ["DB_NAME"])
+        with mysql_store.transaction() as conn:
+            if key not in _inited:
+                for ddl in _MYSQL_SCHEMA:
+                    conn.execute(ddl)
+                _inited.add(key)
+            yield conn
+        return
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=15.0)
@@ -110,7 +170,14 @@ def replace_day(sid: int, day: str, currency: str, rows: List[Dict[str, Any]]) -
             *SUM_METRICS, *POINT_METRICS]
     sql = f"INSERT INTO bi_asin_daily ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"
     with connect() as conn:
-        conn.execute("BEGIN IMMEDIATE")
+        if mysql_store.enabled():
+            conn.execute(
+                "INSERT INTO bi_sync_days (sid,day,currency,status,`rows`,error,synced_at)"
+                " VALUES (?,?,?,'',0,'',0) ON DUPLICATE KEY UPDATE sid=bi_sync_days.sid",
+                (sid, day, currency),
+            )
+        else:
+            conn.execute("BEGIN IMMEDIATE")
         conn.execute("DELETE FROM bi_asin_daily WHERE sid=? AND day=?", (sid, day))
         for r in rows:
             vals = [day, sid, r["asin"], r.get("parent_asin") or "", r.get("item_name") or "",
@@ -119,7 +186,7 @@ def replace_day(sid: int, day: str, currency: str, rows: List[Dict[str, Any]]) -
             vals += [r.get(m) for m in POINT_METRICS]
             conn.execute(sql, vals)
         conn.execute(
-            "INSERT OR REPLACE INTO bi_sync_days (sid, day, currency, status, rows, error, synced_at)"
+            f"{_replace()} bi_sync_days (sid, day, currency, status, `rows`, error, synced_at)"
             " VALUES (?,?,?,?,?,?,?)", (sid, day, currency, "ok", len(rows), "", time.time()))
         conn.commit()
 
@@ -132,7 +199,7 @@ def mark_error(sid: int, day: str, currency: str, error: str) -> None:
             conn.execute("UPDATE bi_sync_days SET error=? WHERE sid=? AND day=?", (error[:300], sid, day))
         else:
             conn.execute(
-                "INSERT OR REPLACE INTO bi_sync_days (sid, day, currency, status, rows, error, synced_at)"
+                f"{_replace()} bi_sync_days (sid, day, currency, status, `rows`, error, synced_at)"
                 " VALUES (?,?,?,?,?,?,?)", (sid, day, currency, "error", 0, error[:300], time.time()))
         conn.commit()
 
@@ -152,7 +219,7 @@ def save_stores(stores: List[Dict[str, Any]]) -> None:
     with connect() as conn:
         for s in stores:
             conn.execute(
-                "INSERT OR REPLACE INTO bi_stores (sid, name, country, currency, updated, group_key, group_name, erp_name)"
+                f"{_replace()} bi_stores (sid, name, country, currency, updated, group_key, group_name, erp_name)"
                 " VALUES (?,?,?,?,?,?,?,?)",
                 (int(s["sid"]), s.get("name") or "", s.get("country") or s.get("code") or "",
                  s.get("currency") or "", time.time(), s.get("group") or "",
@@ -174,12 +241,12 @@ def coverage() -> Dict[str, Any]:
         errs = conn.execute(
             "SELECT sid, day, error, synced_at FROM bi_sync_days WHERE error != ''"
             " ORDER BY synced_at DESC LIMIT 1").fetchone()
-        total_rows = conn.execute("SELECT COUNT(*) FROM bi_asin_daily").fetchone()[0]
+        total_rows = conn.execute("SELECT COUNT(*) AS n FROM bi_asin_daily").fetchone()["n"]
         currency = conn.execute("SELECT currency FROM bi_asin_daily LIMIT 1").fetchone()
     return {
         "stores": [dict(r) for r in per],
         "rows": int(total_rows),
-        "currency": currency[0] if currency else "",
+        "currency": currency["currency"] if currency else "",
         "last_error": dict(errs) if errs else None,
     }
 

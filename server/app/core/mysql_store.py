@@ -22,6 +22,9 @@ class StoreCursor:
     def __init__(self, cursor):
         self.cursor = cursor
 
+    def commit(self):
+        self.cursor.connection.commit()
+
     def execute(self, sql, params=()):
         self.cursor.execute(sql.replace("?", "%s"), params)
         return self.cursor
