@@ -23,6 +23,7 @@ from contextlib import contextmanager
 from pathlib import Path, PurePath
 from typing import Any, Iterator
 
+from app.core import mysql_store
 from app.core.config import settings
 from app.core.db_migrations import apply_migrations
 
@@ -183,7 +184,11 @@ def _db_path() -> Path:
 
 
 @contextmanager
-def _conn() -> Iterator[sqlite3.Connection]:
+def _conn() -> Iterator:
+    if mysql_store.enabled():
+        with mysql_store.transaction() as conn:
+            yield conn
+        return
     path = _db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=10)
@@ -195,7 +200,81 @@ def _conn() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+_MYSQL_SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS console_sessions (
+        session_id VARCHAR(191) PRIMARY KEY NOT NULL,
+        principal  VARCHAR(191) NOT NULL DEFAULT '',
+        workspace  LONGTEXT NOT NULL DEFAULT (''),
+        title      LONGTEXT NOT NULL DEFAULT (''),
+        source     LONGTEXT NOT NULL DEFAULT ('console'),
+        created    DOUBLE NOT NULL DEFAULT 0,
+        updated    DOUBLE NOT NULL DEFAULT 0,
+        INDEX idx_console_sessions_principal (principal, updated DESC)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS console_workspaces (
+        name      VARCHAR(191) NOT NULL,
+        principal VARCHAR(191) NOT NULL DEFAULT '',
+        path      LONGTEXT NOT NULL DEFAULT (''),
+        created   DOUBLE NOT NULL DEFAULT 0,
+        PRIMARY KEY (name, principal)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS console_files (
+        id         VARCHAR(191) PRIMARY KEY NOT NULL,
+        session_id VARCHAR(191) NOT NULL DEFAULT '',
+        principal  LONGTEXT NOT NULL DEFAULT (''),
+        path       LONGTEXT NOT NULL DEFAULT (''),
+        name       LONGTEXT NOT NULL DEFAULT (''),
+        action     LONGTEXT NOT NULL DEFAULT (''),
+        changes    BIGINT NOT NULL DEFAULT 1,
+        first_seen DOUBLE NOT NULL DEFAULT 0,
+        last_seen  DOUBLE NOT NULL DEFAULT 0,
+        turn_id    LONGTEXT NOT NULL DEFAULT (''),
+        INDEX idx_console_files_session (session_id, last_seen DESC)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS console_approvals (
+        request_id   VARCHAR(191) PRIMARY KEY NOT NULL,
+        session_id   VARCHAR(191) NOT NULL DEFAULT '',
+        principal    LONGTEXT NOT NULL DEFAULT (''),
+        title        LONGTEXT NOT NULL DEFAULT (''),
+        op_type      LONGTEXT NOT NULL DEFAULT (''),
+        decision     LONGTEXT NOT NULL DEFAULT (''),
+        requested_at DOUBLE NOT NULL DEFAULT 0,
+        decided_at   DOUBLE NOT NULL DEFAULT 0,
+        INDEX idx_console_approvals_session (session_id, requested_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS console_presets (
+        name      VARCHAR(191) NOT NULL,
+        principal VARCHAR(191) NOT NULL DEFAULT '',
+        skill     LONGTEXT NOT NULL DEFAULT (''),
+        approval  LONGTEXT NOT NULL DEFAULT ('none'),
+        workspace LONGTEXT NOT NULL DEFAULT (''),
+        `system`  LONGTEXT NOT NULL DEFAULT (''),
+        note      LONGTEXT NOT NULL DEFAULT (''),
+        created   DOUBLE NOT NULL DEFAULT 0,
+        PRIMARY KEY (name, principal)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+)
+
+
 def init_db() -> None:
+    if mysql_store.enabled():
+        with mysql_store.transaction() as conn:
+            for statement in _MYSQL_SCHEMA:
+                conn.execute(statement)
+        from app.services.console_bridge import store as external_store
+
+        external_store.init_db()
+        return
     with _conn() as conn:
         for ddl in _BASELINE_SCHEMA:
             conn.execute(ddl)
@@ -347,7 +426,8 @@ def create_workspace(name: str, principal: str, path: str = "",
         path = str(p.resolve())
     with _conn() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO console_workspaces (name, principal, path, created)"
+            ("REPLACE INTO" if mysql_store.enabled() else "INSERT OR REPLACE INTO")
+            + " console_workspaces (name, principal, path, created)"
             " VALUES (?, ?, ?, ?)",
             (name, principal or "", path, time.time()),
         )
@@ -507,15 +587,23 @@ def save_preset(name: str, principal: str, *, skill: str = "", approval: str = "
         "created": time.time(),
     }
     with _conn() as conn:
-        # 同名即覆盖：用户改一个预设时按的是"保存"，不该冒出第二条同名的
+        fields = ("name", "principal", "skill", "approval", "workspace", "system", "note", "created")
+        if mysql_store.enabled():
+            upsert = (
+                " AS incoming ON DUPLICATE KEY UPDATE"
+                " skill=incoming.skill, approval=incoming.approval, workspace=incoming.workspace,"
+                " `system`=incoming.`system`, note=incoming.note"
+            )
+        else:
+            upsert = (
+                " ON CONFLICT(name, principal) DO UPDATE SET"
+                " skill=excluded.skill, approval=excluded.approval, workspace=excluded.workspace,"
+                " `system`=excluded.`system`, note=excluded.note"
+            )
         conn.execute(
-            "INSERT INTO console_presets (name, principal, skill, approval, workspace, system,"
-            " note, created)"
-            " VALUES (:name, :principal, :skill, :approval, :workspace, :system, :note, :created)"
-            " ON CONFLICT(name, principal) DO UPDATE SET"
-            " skill=excluded.skill, approval=excluded.approval,"
-            " workspace=excluded.workspace, system=excluded.system, note=excluded.note",
-            row,
+            "INSERT INTO console_presets (name, principal, skill, approval, workspace, `system`, note, created)"
+            " VALUES (?,?,?,?,?,?,?,?)" + upsert,
+            tuple(row[field] for field in fields),
         )
     return row
 
@@ -543,7 +631,8 @@ def record_approval_request(request_id: str, session_id: str, principal: str,
             "INSERT INTO console_approvals (request_id, session_id, principal, title, op_type,"
             " decision, requested_at, decided_at) VALUES (?, ?, ?, ?, ?, '', ?, 0)"
             # 同一个 request_id 不会重来，真撞上说明是重放，保留最早那条
-            " ON CONFLICT(request_id) DO NOTHING",
+            + (" ON DUPLICATE KEY UPDATE request_id=console_approvals.request_id"
+               if mysql_store.enabled() else " ON CONFLICT(request_id) DO NOTHING"),
             (request_id, session_id or "", principal or "", (title or "")[:300],
              (op_type or "")[:80], time.time()),
         )

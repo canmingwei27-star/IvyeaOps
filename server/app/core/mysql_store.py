@@ -25,6 +25,9 @@ class StoreCursor:
     def commit(self):
         self.cursor.connection.commit()
 
+    def executemany(self, sql, rows):
+        return self.cursor.executemany(sql.replace("?", "%s"), rows)
+
     def execute(self, sql, params=()):
         self.cursor.execute(sql.replace("?", "%s"), params)
         return self.cursor

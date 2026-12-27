@@ -1,4 +1,4 @@
-"""外部智能体任务台会话的落盘（sqlite）。
+"""外部智能体任务台会话的落盘。
 
 agent serve 只存 IvyeaAgent 自己的会话；外部智能体的对话由 ops 记：每轮的用户话、回答、
 用了哪些工具、起止时刻，以及那一家自己的会话 id（下一轮 --resume 用）。
@@ -13,6 +13,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Any, Iterator, Optional
 
+from app.core import mysql_store
 from app.core.config import settings
 
 PREFIX = "ext-"
@@ -30,8 +31,39 @@ def _path():
     return settings.data_dir / "console_external.sqlite3"
 
 
+_MYSQL_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS ext_sessions (
+        id VARCHAR(191) PRIMARY KEY, agent VARCHAR(80) NOT NULL,
+        native_id TEXT DEFAULT (''), cwd TEXT DEFAULT (''),
+        principal VARCHAR(191) DEFAULT '', created DOUBLE, updated DOUBLE,
+        running INT DEFAULT 0, INDEX ext_sessions_principal (principal, updated)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS ext_turns (
+        session_id VARCHAR(191) NOT NULL, turn BIGINT NOT NULL, user_text LONGTEXT NOT NULL,
+        answer LONGTEXT DEFAULT (''), steps LONGTEXT DEFAULT ('[]'), started_at DOUBLE, ended_at DOUBLE,
+        failed INT DEFAULT 0, PRIMARY KEY (session_id, turn)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+)
+
+
+def init_db():
+    if mysql_store.enabled():
+        with mysql_store.transaction() as conn:
+            for statement in _MYSQL_SCHEMA:
+                conn.execute(statement)
+
+
+def _lock_session(conn, session_id):
+    if mysql_store.enabled():
+        conn.execute("SELECT id FROM ext_sessions WHERE id=? FOR UPDATE", (session_id,))
+
+
 @contextmanager
-def _conn() -> Iterator[sqlite3.Connection]:
+def _conn() -> Iterator:
+    if mysql_store.enabled():
+        with mysql_store.transaction() as conn:
+            yield conn
+        return
     conn = sqlite3.connect(str(_path()), timeout=10)
     conn.row_factory = sqlite3.Row
     try:
@@ -57,8 +89,12 @@ def session(session_id: str) -> Optional[dict[str, Any]]:
 def ensure_session(session_id: str, agent: str, cwd: str, principal: str) -> dict[str, Any]:
     now = time.time()
     with _conn() as c:
-        c.execute("INSERT OR IGNORE INTO ext_sessions (id, agent, cwd, principal, created, updated) "
-                  "VALUES (?,?,?,?,?,?)", (session_id, agent, cwd, principal, now, now))
+        insert = "INSERT INTO" if mysql_store.enabled() else "INSERT OR IGNORE INTO"
+        no_op = " ON DUPLICATE KEY UPDATE id=ext_sessions.id" if mysql_store.enabled() else ""
+        c.execute(
+            f"{insert} ext_sessions (id, agent, cwd, principal, created, updated) VALUES (?,?,?,?,?,?){no_op}",
+            (session_id, agent, cwd, principal, now, now),
+        )
         row = c.execute("SELECT * FROM ext_sessions WHERE id=?", (session_id,)).fetchone()
     return dict(row)
 
@@ -66,8 +102,9 @@ def ensure_session(session_id: str, agent: str, cwd: str, principal: str) -> dic
 def begin_turn(session_id: str, user_text: str) -> int:
     now = time.time()
     with _conn() as c:
-        n = c.execute("SELECT COALESCE(MAX(turn)+1, 0) FROM ext_turns WHERE session_id=?",
-                      (session_id,)).fetchone()[0]
+        _lock_session(c, session_id)
+        n = c.execute("SELECT COALESCE(MAX(turn)+1, 0) AS next_turn FROM ext_turns WHERE session_id=?",
+                      (session_id,)).fetchone()["next_turn"]
         c.execute("INSERT INTO ext_turns (session_id, turn, user_text, started_at) VALUES (?,?,?,?)",
                   (session_id, n, user_text, now))
         c.execute("UPDATE ext_sessions SET updated=?, running=1 WHERE id=?", (now, session_id))
@@ -78,6 +115,7 @@ def finish_turn(session_id: str, turn: int, answer: str, steps: list[dict], *, f
                 native_id: str = "") -> None:
     now = time.time()
     with _conn() as c:
+        _lock_session(c, session_id)
         c.execute("UPDATE ext_turns SET answer=?, steps=?, ended_at=?, failed=? WHERE session_id=? AND turn=?",
                   (answer, json.dumps(steps, ensure_ascii=False), now, int(failed), session_id, turn))
         c.execute("UPDATE ext_sessions SET updated=?, running=0"
@@ -106,7 +144,7 @@ def detail(session_id: str, turns: int = 8, before: Optional[int] = None) -> Opt
     if not s:
         return None
     with _conn() as c:
-        total = c.execute("SELECT COUNT(*) FROM ext_turns WHERE session_id=?", (session_id,)).fetchone()[0]
+        total = c.execute("SELECT COUNT(*) AS total FROM ext_turns WHERE session_id=?", (session_id,)).fetchone()["total"]
         end = total if before is None else max(0, min(int(before), total))
         start = max(0, end - max(1, turns))
         rows = c.execute("SELECT * FROM ext_turns WHERE session_id=? AND turn>=? AND turn<? ORDER BY turn",
@@ -149,5 +187,6 @@ def listing(principal: str, is_admin: bool, limit: int = 500) -> list[dict[str, 
 
 def delete(session_id: str) -> None:
     with _conn() as c:
+        _lock_session(c, session_id)
         c.execute("DELETE FROM ext_turns WHERE session_id=?", (session_id,))
         c.execute("DELETE FROM ext_sessions WHERE id=?", (session_id,))

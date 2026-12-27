@@ -25,6 +25,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from app.core import mysql_store
 from app.core.config import settings
 
 DB_PATH = Path(
@@ -58,7 +59,9 @@ def _ulid() -> str:
     return uuid.uuid4().hex
 
 
-def _connect() -> sqlite3.Connection:
+def _connect():
+    if mysql_store.enabled():
+        return mysql_store.transaction()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
@@ -74,7 +77,79 @@ def _connect() -> sqlite3.Connection:
 _MIGRATIONS: tuple = ()
 
 
+_MYSQL_SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS agents (
+        id VARCHAR(191) PRIMARY KEY,
+        display_name LONGTEXT NOT NULL,
+        binary_path LONGTEXT NOT NULL,
+        default_model LONGTEXT,
+        models_json LONGTEXT NOT NULL DEFAULT ('[]'),
+        caps_json LONGTEXT NOT NULL DEFAULT ('{}'),
+        enabled BIGINT NOT NULL DEFAULT 1,
+        updated_at LONGTEXT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS agent_sessions (
+        id VARCHAR(191) PRIMARY KEY,
+        user_id VARCHAR(191) NOT NULL DEFAULT 'root',
+        parent_id VARCHAR(191),
+        branch_anchor_seq INTEGER,
+        agent_id LONGTEXT NOT NULL,
+        model LONGTEXT,
+        title LONGTEXT NOT NULL,
+        workdir LONGTEXT,
+        status LONGTEXT NOT NULL DEFAULT ('idle'),
+        last_summary_id LONGTEXT,
+        last_preview LONGTEXT NOT NULL DEFAULT (''),
+        token_estimate BIGINT NOT NULL DEFAULT 0,
+        created_at LONGTEXT NOT NULL,
+        updated_at VARCHAR(191) NOT NULL,
+        archived BIGINT NOT NULL DEFAULT 0,
+        resume_target LONGTEXT,
+        meta_json LONGTEXT NOT NULL DEFAULT ('{}'),
+        FOREIGN KEY(parent_id) REFERENCES agent_sessions(id),
+        INDEX idx_agent_sessions_user_updated (user_id, archived, updated_at DESC),
+        INDEX idx_agent_sessions_parent (parent_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS agent_messages (
+        id VARCHAR(191) PRIMARY KEY,
+        session_id VARCHAR(191) NOT NULL,
+        seq BIGINT NOT NULL,
+        role LONGTEXT NOT NULL,
+        kind LONGTEXT NOT NULL DEFAULT ('text'),
+        source LONGTEXT NOT NULL DEFAULT ('chat'),
+        content LONGTEXT NOT NULL,
+        meta_json LONGTEXT NOT NULL DEFAULT ('{}'),
+        created_at LONGTEXT NOT NULL,
+        FOREIGN KEY(session_id) REFERENCES agent_sessions(id) ON DELETE CASCADE,
+        INDEX idx_agent_messages_session_seq (session_id, seq)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS agent_summaries (
+        id VARCHAR(191) PRIMARY KEY,
+        session_id VARCHAR(191) NOT NULL,
+        upto_seq BIGINT NOT NULL,
+        content LONGTEXT NOT NULL,
+        token_estimate BIGINT NOT NULL DEFAULT 0,
+        created_at LONGTEXT NOT NULL,
+        FOREIGN KEY(session_id) REFERENCES agent_sessions(id) ON DELETE CASCADE,
+        INDEX idx_agent_summaries_session (session_id, upto_seq DESC)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+)
+
+
 def init_db() -> None:
+    if mysql_store.enabled():
+        with mysql_store.transaction() as conn:
+            for statement in _MYSQL_SCHEMA:
+                conn.execute(statement)
+        return
     with _connect() as conn:
         conn.executescript(
             """
@@ -98,17 +173,13 @@ def init_db() -> None:
               model TEXT,
               title TEXT NOT NULL,
               workdir TEXT,
-              status TEXT NOT NULL DEFAULT 'idle',  -- idle | live | dormant | archived
+              status TEXT NOT NULL DEFAULT 'idle',
               last_summary_id TEXT,
               last_preview TEXT NOT NULL DEFAULT '',
               token_estimate INTEGER NOT NULL DEFAULT 0,
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL,
               archived INTEGER NOT NULL DEFAULT 0,
-              -- For sessions started by clicking "继续会话" on an external
-              -- (Claude/Codex) jsonl history. Format: "<source>:<external_sid>".
-              -- Consumed once by pty_manager when first spawning the CLI;
-              -- the actual conversation thereafter is the agent's own state.
               resume_target TEXT,
               FOREIGN KEY(parent_id) REFERENCES agent_sessions(id)
             );
@@ -157,6 +228,7 @@ def init_db() -> None:
             conn.execute("ALTER TABLE agent_sessions ADD COLUMN meta_json TEXT NOT NULL DEFAULT '{}'")
 
 
+
 # ---------------------------------------------------------------------------
 # Agent registry projection
 # ---------------------------------------------------------------------------
@@ -169,19 +241,19 @@ def upsert_agent(
     caps: dict[str, Any],
     enabled: bool = True,
 ) -> None:
+    columns = ("display_name", "binary_path", "default_model", "models_json",
+               "caps_json", "enabled", "updated_at")
+    if mysql_store.enabled():
+        upsert = " AS incoming ON DUPLICATE KEY UPDATE "
+        upsert += ", ".join(f"{name}=incoming.{name}" for name in columns)
+    else:
+        upsert = " ON CONFLICT(id) DO UPDATE SET "
+        upsert += ", ".join(f"{name}=excluded.{name}" for name in columns)
     with _connect() as conn:
         conn.execute(
-            """INSERT INTO agents(id, display_name, binary_path, default_model,
-                                  models_json, caps_json, enabled, updated_at)
-               VALUES(?, ?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(id) DO UPDATE SET
-                 display_name=excluded.display_name,
-                 binary_path=excluded.binary_path,
-                 default_model=excluded.default_model,
-                 models_json=excluded.models_json,
-                 caps_json=excluded.caps_json,
-                 enabled=excluded.enabled,
-                 updated_at=excluded.updated_at""",
+            "INSERT INTO agents(id, display_name, binary_path, default_model,"
+            " models_json, caps_json, enabled, updated_at)"
+            " VALUES(?, ?, ?, ?, ?, ?, ?, ?)" + upsert,
             (
                 agent_id,
                 display_name,
@@ -384,6 +456,8 @@ def add_message(
     ts = _now()
     preview = content.replace("\n", " ").strip()[:160]
     with _write_lock, _connect() as conn:
+        if mysql_store.enabled():
+            conn.execute("SELECT id FROM agent_sessions WHERE id=? FOR UPDATE", (session_id,))
         seq = _next_seq(conn, session_id)
         conn.execute(
             """INSERT INTO agent_messages(id, session_id, seq, role, kind, source,
@@ -423,7 +497,8 @@ def append_to_message(message_id: str, additional: str) -> None:
         return
     with _connect() as conn:
         conn.execute(
-            "UPDATE agent_messages SET content = content || ? WHERE id = ?",
+            ("UPDATE agent_messages SET content = CONCAT(content, ?) WHERE id = ?"
+             if mysql_store.enabled() else "UPDATE agent_messages SET content = content || ? WHERE id = ?"),
             (additional, message_id),
         )
 

@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+from app.core import mysql_store
 from app.core.config import settings
 from app.services import brain_files as bf
 
@@ -35,7 +36,9 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _connect() -> sqlite3.Connection:
+def _connect():
+    if mysql_store.enabled():
+        return mysql_store.transaction()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -49,7 +52,53 @@ def _connect() -> sqlite3.Connection:
 _MIGRATIONS: tuple = ()
 
 
+_MYSQL_SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS brain_chat_sessions (
+        id VARCHAR(191) PRIMARY KEY,
+        title LONGTEXT NOT NULL,
+        mode LONGTEXT NOT NULL DEFAULT ('knowledge'),
+        created_at LONGTEXT NOT NULL,
+        updated_at VARCHAR(191) NOT NULL,
+        archived BIGINT NOT NULL DEFAULT 0,
+        last_message_preview LONGTEXT NOT NULL DEFAULT (''),
+        INDEX idx_brain_chat_sessions_updated (archived, updated_at DESC)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS brain_chat_messages (
+        id VARCHAR(191) PRIMARY KEY,
+        session_id VARCHAR(191) NOT NULL,
+        role LONGTEXT NOT NULL,
+        content LONGTEXT NOT NULL,
+        citations_json LONGTEXT NOT NULL DEFAULT ('[]'),
+        created_at VARCHAR(191) NOT NULL,
+        FOREIGN KEY(session_id) REFERENCES brain_chat_sessions(id) ON DELETE CASCADE,
+        INDEX idx_brain_chat_messages_session_created (session_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS brain_uploads (
+        id VARCHAR(191) PRIMARY KEY,
+        source_file LONGTEXT NOT NULL,
+        saved_path LONGTEXT NOT NULL,
+        category LONGTEXT NOT NULL,
+        size BIGINT NOT NULL,
+        import_status LONGTEXT NOT NULL,
+        warnings_json LONGTEXT NOT NULL DEFAULT ('[]'),
+        created_at VARCHAR(191) NOT NULL,
+        INDEX idx_brain_uploads_created (created_at DESC)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+    """,
+)
+
+
 def init_db() -> None:
+    if mysql_store.enabled():
+        with mysql_store.transaction() as conn:
+            for statement in _MYSQL_SCHEMA:
+                conn.execute(statement)
+        return
     with _connect() as conn:
         conn.executescript(
             """
