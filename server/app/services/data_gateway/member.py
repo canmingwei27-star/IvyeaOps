@@ -11,6 +11,8 @@ import secrets
 import time
 from datetime import datetime, timezone
 
+
+from app.core import mysql_store
 from app.core.errors import ServiceError
 from app.core import secrets as credentials
 from app.services.desk import service as desk
@@ -89,7 +91,7 @@ def overview():
 
 
 def configured():
-    if not _path().exists():
+    if not (mysql_store.enabled() or _path().exists()):
         return []
     with _db() as c:
         return [s for s in LABELS if _get(c, s)["enabled"]]
@@ -100,7 +102,7 @@ def direct(source, grant):
 
 
 def views():
-    if not _path().exists():
+    if not (mysql_store.enabled() or _path().exists()):
         return []
     with _db() as c:
         items = [_get(c, s) for s in LABELS]
@@ -420,7 +422,7 @@ async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None):
 
 
 def inbox_items():
-    if not _path().exists():
+    if not (mysql_store.enabled() or _path().exists()):
         return []
     with _db() as c:
         rows = c.execute("SELECT * FROM permissions WHERE reason<>''").fetchall()

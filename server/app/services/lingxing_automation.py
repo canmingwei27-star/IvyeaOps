@@ -37,8 +37,8 @@ def _save_run(run: Dict[str, Any]) -> None:
     conn = _gw.connect()
     try:
         conn.execute(
-            "INSERT OR REPLACE INTO lingxing_auto_runs "
-            "(id,started_at,finished_at,status,trigger,scope_json,metrics_json,"
+            "REPLACE INTO lingxing_auto_runs "
+            "(id,started_at,finished_at,status,`trigger`,scope_json,metrics_json,"
             "proposals_json,summary,error) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (run["id"], run.get("started_at"), run.get("finished_at"), run.get("status"),
              run.get("trigger"), json.dumps(run.get("scope"), ensure_ascii=False, default=str),
@@ -54,7 +54,7 @@ def list_runs(limit: int = 30) -> List[Dict[str, Any]]:
     conn = _gw.connect()
     try:
         cur = conn.execute(
-            "SELECT id,started_at,finished_at,status,trigger,summary,error "
+            "SELECT id,started_at,finished_at,status,`trigger`,summary,error "
             "FROM lingxing_auto_runs ORDER BY started_at DESC LIMIT ?", (int(limit),))
         cols = [c[0] for c in cur.description]
         return [dict(zip(cols, r)) for r in cur.fetchall()]

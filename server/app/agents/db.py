@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+
+from app.core import mysql_store
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Optional
@@ -67,6 +69,36 @@ CREATE TABLE IF NOT EXISTS app_config (
 _SCHEMA = (_PROJECTS_TABLE, _SESSIONS_TABLE, _SCAN_STATE_TABLE, _APP_CONFIG_TABLE)
 
 
+_MYSQL_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS projects (
+        project_id VARCHAR(191) PRIMARY KEY,
+        project_path VARCHAR(750) UNIQUE NOT NULL,
+        custom_project_name TEXT,
+        isStarred BOOLEAN DEFAULT 0,
+        isArchived BOOLEAN DEFAULT 0
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS native_sessions (
+        session_id VARCHAR(191) PRIMARY KEY,
+        provider VARCHAR(64) NOT NULL DEFAULT 'claude',
+        custom_name TEXT,
+        project_path VARCHAR(750),
+        jsonl_path TEXT,
+        isArchived BOOLEAN DEFAULT 0,
+        created_at VARCHAR(64),
+        updated_at VARCHAR(64),
+        FOREIGN KEY (project_path) REFERENCES projects(project_path)
+        ON DELETE SET NULL ON UPDATE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS scan_state (
+        id INT PRIMARY KEY, last_scanned_at VARCHAR(64)
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS app_config (
+        `key` VARCHAR(512) PRIMARY KEY, value LONGTEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+)
+
+
 def get_db_path() -> Path:
     """Resolve the SQLite file path. Defaults to the live Node DB so data
     carries over; override with ``AGENTS_DB_PATH`` for tests/fresh installs."""
@@ -78,6 +110,9 @@ def get_db_path() -> Path:
 
 def connect() -> sqlite3.Connection:
     """Open a connection with row access by name and FK enforcement on."""
+    if mysql_store.enabled():
+        mysql_store.ensure_schema(_MYSQL_SCHEMA)
+        return mysql_store.Connection(dictionaries=True)
     path = get_db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path))
@@ -108,7 +143,7 @@ def config_get(key: str, default: Optional[str] = None, *, conn: Optional[sqlite
     if conn is None:
         with db_conn() as c:
             return config_get(key, default, conn=c)
-    row = conn.execute("SELECT value FROM app_config WHERE key = ?", (key,)).fetchone()
+    row = conn.execute("SELECT value FROM app_config WHERE `key` = ?", (key,)).fetchone()
     return row["value"] if row else default
 
 
@@ -116,8 +151,9 @@ def config_set(key: str, value: str, *, conn: Optional[sqlite3.Connection] = Non
     if conn is None:
         with db_conn() as c:
             return config_set(key, value, conn=c)
-    conn.execute("INSERT INTO app_config(key, value) VALUES(?, ?) "
-                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+    update = ("AS incoming ON DUPLICATE KEY UPDATE value=incoming.value" if mysql_store.enabled()
+              else "ON CONFLICT(`key`) DO UPDATE SET value=excluded.value")
+    conn.execute("INSERT INTO app_config(`key`, value) VALUES(?, ?) " + update, (key, value))
 
 
 def config_get_json(key: str, default: Any = None) -> Any:
@@ -146,6 +182,9 @@ _MIGRATIONS: tuple = ()
 def init_db() -> None:
     """Idempotently ensure the tables this backend owns exist + run any pending
     versioned migrations. Safe to call on every startup."""
+    if mysql_store.enabled():
+        mysql_store.ensure_schema(_MYSQL_SCHEMA)
+        return
     from app.core.db_migrations import apply_migrations
     with db_conn() as conn:
         for ddl in _SCHEMA:

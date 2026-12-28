@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+
+from app.core import mysql_store
 import threading
 import time
 import zlib
@@ -35,7 +37,49 @@ def db_path() -> Path:
     return Path(settings.data_dir) / "warehouse.db"
 
 
+_MYSQL_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS entries (
+        `k` VARCHAR(191) NOT NULL,
+        `source` LONGTEXT NOT NULL,
+        `tool` LONGTEXT NOT NULL,
+        `args` LONGTEXT NOT NULL,
+        `body` LONGBLOB NOT NULL,
+        `fetched_at` DOUBLE NOT NULL,
+        `ttl` BIGINT NOT NULL,
+        `cost` BIGINT NOT NULL DEFAULT 0,
+        PRIMARY KEY (k),
+        INDEX entries_expire (fetched_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS gateway_ttls (
+        `capability` VARCHAR(191) NOT NULL,
+        `days` BIGINT NOT NULL,
+        PRIMARY KEY (capability)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS gateway_history (
+        `k` VARCHAR(191) NOT NULL,
+        `day` VARCHAR(191) NOT NULL,
+        `source` LONGTEXT,
+        `tool` LONGTEXT,
+        `args` LONGTEXT,
+        `body` LONGBLOB,
+        `fetched_at` DOUBLE,
+        PRIMARY KEY (k, day)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS stats (
+        `month` VARCHAR(191) NOT NULL,
+        `source` VARCHAR(191) NOT NULL,
+        `hits` BIGINT NOT NULL DEFAULT 0,
+        `fetches` BIGINT NOT NULL DEFAULT 0,
+        `saved` BIGINT NOT NULL DEFAULT 0,
+        PRIMARY KEY (month, source)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+)
+
+
 def _connect() -> sqlite3.Connection:
+    if mysql_store.enabled():
+        mysql_store.ensure_schema(_MYSQL_SCHEMA)
+        return mysql_store.Connection()
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=10)
@@ -113,7 +157,7 @@ def put_many(rows, ttl, cost=0, *, archive_day="", fetched_at=None):
 
 def prune_expired() -> int:
     """每日维护。只清理超过既有保留期的压缩缓存及观测，不影响月度统计或授权。"""
-    if not db_path().exists():
+    if not mysql_store.enabled() and not db_path().exists():
         return 0
     now = time.time()
     with _lock:

@@ -125,7 +125,7 @@ curl -fsSL https://raw.githubusercontent.com/canmingwei27-star/IvyeaOps/main/scr
 
 ## 二次开发
 
-复用现有 MySQL 实例的数据库布局与迁移范围见 [MySQL 迁移](docs/MYSQL-MIGRATION.md)。
+使用现有 MySQL 8.4 实例时，请先按[部署手册第二节](docs/INSTALL.md)配置独立数据库和账号。业务模块共用 `WEB1_MYSQL_CORE=1` 开关。备份和验证步骤见 [MySQL 迁移](docs/MYSQL-MIGRATION.md)。
 
 后端 FastAPI（Python），前端 React + Vite（TypeScript），后端直接托管前端构建产物。
 前后端按板块拆分，路由、服务、页面一一对应，新增一个板块就是加一组这三样再挂到导航上。

@@ -12,6 +12,8 @@ import logging
 import mimetypes
 import re
 import sqlite3
+
+from app.core import mysql_store
 import time
 from pathlib import Path
 from typing import Optional
@@ -30,6 +32,8 @@ IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 # ─── SQLite ───────────────────────────────────────────────────────────────────
 
 def _db():
+    if mysql_store.enabled():
+        return mysql_store.Connection(dictionaries=True)
     conn = sqlite3.connect(str(DB_PATH))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -69,21 +73,67 @@ def _db():
     return conn
 
 
-_db().close()
+if mysql_store.enabled():
+    with mysql_store.transaction() as conn:
+        conn.execute("""
+                CREATE TABLE IF NOT EXISTS listing_projects (
+                    id VARCHAR(191) PRIMARY KEY,
+                    asin LONGTEXT NOT NULL,
+                    marketplace LONGTEXT DEFAULT ('US'),
+                    imgflow_project_id LONGTEXT,
+                    status LONGTEXT DEFAULT ('created'),
+                    title LONGTEXT,
+                    bullets LONGTEXT,
+                    search_terms LONGTEXT,
+                    aplus_copy LONGTEXT,
+                    scrape_data LONGTEXT,
+                    analysis_data LONGTEXT,
+                    image_slots LONGTEXT,
+                    created_at DOUBLE,
+                    updated_at DOUBLE,
+                    templates LONGTEXT,
+                    copy_result LONGTEXT,
+                    copy_job_id LONGTEXT,
+                    highlights LONGTEXT,
+                    shot_plan LONGTEXT,
+                    creative_sets LONGTEXT
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+                """)
+        conn.execute("""
+                CREATE TABLE IF NOT EXISTS listing_jobs (
+                    id VARCHAR(191) PRIMARY KEY,
+                    project_id VARCHAR(191),
+                    kind LONGTEXT,
+                    status LONGTEXT DEFAULT ('running'),
+                    stage LONGTEXT DEFAULT (''),
+                    message LONGTEXT DEFAULT (''),
+                    progress DOUBLE DEFAULT 0,
+                    total BIGINT DEFAULT 0,
+                    done_count BIGINT DEFAULT 0,
+                    params LONGTEXT,
+                    result LONGTEXT,
+                    error LONGTEXT,
+                    created_at DOUBLE,
+                    updated_at DOUBLE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+                """)
+else:
+    _db().close()
 
 # Migration: add columns if missing (kept from the single-file era so existing
 # databases keep working without a manual step).
-for _col in [
-    "image_slots TEXT", "templates TEXT", "copy_result TEXT", "copy_job_id TEXT",
-    "highlights TEXT", "shot_plan TEXT", "creative_sets TEXT",
-]:
-    try:
-        _conn = _db()
-        _conn.execute(f"ALTER TABLE listing_projects ADD COLUMN {_col}")
-        _conn.commit()
-        _conn.close()
-    except Exception:
-        logger.debug("_db 失败（旁路，已忽略）", exc_info=True)
+if not mysql_store.enabled():
+    for _col in [
+        "image_slots TEXT", "templates TEXT", "copy_result TEXT", "copy_job_id TEXT",
+        "highlights TEXT", "shot_plan TEXT", "creative_sets TEXT",
+    ]:
+        try:
+            _conn = _db()
+            _conn.execute(f"ALTER TABLE listing_projects ADD COLUMN {_col}")
+            _conn.commit()
+            _conn.close()
+        except Exception:
+            logger.debug("_db 失败（旁路，已忽略）", exc_info=True)
 
 
 def project_row(project_id: str, columns: str = "*"):

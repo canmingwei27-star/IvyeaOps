@@ -404,7 +404,7 @@ def _cache_put(dataset: str, ph: str, params: Dict[str, Any], payload: Any) -> s
         conn = _gw.connect()
         try:
             conn.execute(
-                "INSERT OR REPLACE INTO lingxing_cache "
+                "REPLACE INTO lingxing_cache "
                 "(dataset, params_hash, params_json, payload_json, synced_at) VALUES (?,?,?,?,?)",
                 (dataset, ph, json.dumps(params, ensure_ascii=False, default=str),
                  json.dumps(payload, ensure_ascii=False, default=str), ts))

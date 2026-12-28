@@ -5,6 +5,8 @@ import asyncio
 import json
 import logging
 import sqlite3
+
+from app.core import mysql_store
 import time
 from typing import Dict, List, Tuple
 
@@ -273,7 +275,9 @@ async def backfill_history(query: str, marketplace: str, source_value: str = "so
                 conn.execute(
                     "INSERT INTO home_market_snapshot "
                     f"(query_key,marketplace,data_source,day,ts,{column}) VALUES (?,?,?,?,?,?) "
-                    f"ON CONFLICT(query_key,marketplace,day) DO UPDATE SET {column}=excluded.{column}",
+                    + (f"AS incoming ON DUPLICATE KEY UPDATE {column}=incoming.{column}"
+                       if mysql_store.enabled() else
+                       f"ON CONFLICT(query_key,marketplace,day) DO UPDATE SET {column}=excluded.{column}"),
                     (qk, marketplace, source, day, store.ts_for_day(day), value),
                 )
                 market_points += 1

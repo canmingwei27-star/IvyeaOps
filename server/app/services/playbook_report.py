@@ -10,6 +10,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import sqlite3
+
+from app.core import mysql_store
+from app.services import mysql_history
 import time
 import uuid
 from typing import Any, AsyncGenerator, List
@@ -71,10 +74,14 @@ def history_connect() -> sqlite3.Connection:
 
 
 def init_history_db() -> None:
+    if mysql_store.enabled():
+        return mysql_history.init_db()
     history_connect().close()
 
 
 def list_history() -> List[dict]:
+    if mysql_store.enabled():
+        return mysql_history.recent("playbook", HISTORY_MAX)
     with history_connect() as conn:
         rows = conn.execute(
             "SELECT id,mode,query,marketplace,price,cost,provider,data_source,elapsed_s,ts,report "
@@ -92,6 +99,20 @@ def save_history(*, mode: str, query: str, marketplace: str, price: str = "", co
     Shared by POST /history (frontend) and the IvyeaAgent panel bridge."""
     ts = int(ts if ts is not None else time.time())
     entry_id = entry_id or str(ts) or uuid.uuid4().hex
+    if mysql_store.enabled():
+        return mysql_history.save("playbook", {
+            "id": entry_id,
+            "mode": mode,
+            "query": query,
+            "marketplace": marketplace,
+            "price": price,
+            "cost": cost,
+            "provider": provider,
+            "data_source": normalize_data_source(data_source),
+            "elapsed_s": elapsed_s,
+            "ts": ts,
+            "report": report,
+        }, HISTORY_MAX)
     with history_connect() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO playbook_history "
@@ -110,12 +131,16 @@ def save_history(*, mode: str, query: str, marketplace: str, price: str = "", co
 
 
 def delete_history(entry_id: str) -> dict:
+    if mysql_store.enabled():
+        return mysql_history.delete("playbook", entry_id)
     with history_connect() as conn:
         conn.execute("DELETE FROM playbook_history WHERE id=?", (entry_id,))
     return {"ok": True}
 
 
 def clear_history() -> dict:
+    if mysql_store.enabled():
+        return mysql_history.delete("playbook")
     with history_connect() as conn:
         conn.execute("DELETE FROM playbook_history")
     return {"ok": True}

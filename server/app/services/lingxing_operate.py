@@ -65,7 +65,7 @@ def _save(t: Dict[str, Any]) -> None:
     conn = _gw.connect()
     try:
         conn.execute(
-            "INSERT OR REPLACE INTO lingxing_op_ticket "
+            "REPLACE INTO lingxing_op_ticket "
             "(id,created_at,updated_at,source,status,intent_json,reviews_json,"
             "guardrail_json,snapshot_json,result_json,decided_by,error) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",

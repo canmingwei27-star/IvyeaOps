@@ -76,8 +76,8 @@ async def analyze(query: str, marketplace: str = "US", source_value: str = "sorf
             )
             conn.execute(
                 "DELETE FROM home_category_snapshot WHERE node_id=? AND marketplace=? AND data_source=? AND id NOT IN "
-                "(SELECT id FROM home_category_snapshot WHERE node_id=? AND marketplace=? AND data_source=? "
-                "ORDER BY ts DESC LIMIT ?)",
+                "(SELECT id FROM (SELECT id FROM home_category_snapshot WHERE node_id=? AND marketplace=? AND data_source=? "
+                "ORDER BY ts DESC LIMIT ?) AS latest)",
                 (node_id, marketplace, source, node_id, marketplace, source, CAT_SNAPSHOT_MAX),
             )
 

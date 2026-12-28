@@ -27,6 +27,8 @@ import logging
 import re
 import smtplib
 import sqlite3
+
+from app.core import mysql_store
 import ssl
 import time
 from contextlib import contextmanager
@@ -104,8 +106,48 @@ def _db_path():
     return settings.data_dir / "mail.sqlite3"
 
 
+_MYSQL_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS mail_messages (
+        `id` VARCHAR(191) NOT NULL,
+        `uid` BIGINT NOT NULL DEFAULT 0,
+        `uidvalidity` LONGTEXT NOT NULL DEFAULT (''),
+        `message_id` LONGTEXT NOT NULL DEFAULT (''),
+        `kind` LONGTEXT NOT NULL DEFAULT ('buyer'),
+        `from_addr` LONGTEXT NOT NULL DEFAULT (''),
+        `from_name` LONGTEXT NOT NULL DEFAULT (''),
+        `reply_to` LONGTEXT NOT NULL DEFAULT (''),
+        `subject` LONGTEXT NOT NULL DEFAULT (''),
+        `received_at` DOUBLE NOT NULL DEFAULT 0,
+        `body` LONGTEXT NOT NULL DEFAULT (''),
+        `order_id` LONGTEXT NOT NULL DEFAULT (''),
+        `asin` LONGTEXT NOT NULL DEFAULT (''),
+        `category` LONGTEXT NOT NULL DEFAULT (''),
+        `urgency` LONGTEXT NOT NULL DEFAULT ('normal'),
+        `summary` LONGTEXT NOT NULL DEFAULT (''),
+        `classified_by` LONGTEXT NOT NULL DEFAULT (''),
+        `status` LONGTEXT NOT NULL DEFAULT ('new'),
+        `draft` LONGTEXT NOT NULL DEFAULT (''),
+        `drafted_at` DOUBLE NOT NULL DEFAULT 0,
+        `replied_at` DOUBLE NOT NULL DEFAULT 0,
+        `replied_by` LONGTEXT NOT NULL DEFAULT (''),
+        `created_at` DOUBLE NOT NULL DEFAULT 0,
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS mail_state (
+        `k` VARCHAR(191) NOT NULL,
+        `v` LONGTEXT NOT NULL DEFAULT (''),
+        PRIMARY KEY (k)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+)
+
+
 @contextmanager
 def _conn() -> Iterator[sqlite3.Connection]:
+    if mysql_store.enabled():
+        mysql_store.ensure_schema(_MYSQL_SCHEMA)
+        with mysql_store.module_transaction("") as connection:
+            yield connection
+        return
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(str(_db_path()), timeout=10)
     c.row_factory = sqlite3.Row
@@ -124,7 +166,7 @@ def _state_get(c: sqlite3.Connection, k: str, default: str = "") -> str:
 
 
 def _state_set(c: sqlite3.Connection, k: str, v: Any) -> None:
-    c.execute("INSERT INTO mail_state(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+    c.execute("REPLACE INTO mail_state(k, v) VALUES(?, ?)",
               (k, str(v)))
 
 

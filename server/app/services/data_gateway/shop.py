@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+
+from app.core import mysql_store
 from app.core import secrets as credentials
 from app.core.errors import ServiceError
 from . import state
@@ -79,7 +81,7 @@ def configure(*, enabled, endpoint, token):
 
 
 def revision():
-    if not state.path().exists():
+    if not (mysql_store.enabled() or state.path().exists()):
         return ""
     with state.db() as c:
         row = c.execute("SELECT rev FROM shop_bridge WHERE id=1").fetchone()

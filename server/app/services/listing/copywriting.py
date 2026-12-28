@@ -15,6 +15,8 @@ import asyncio
 import json
 import logging
 import sqlite3
+
+from app.core import mysql_store
 import time
 import uuid
 from pathlib import Path
@@ -106,6 +108,8 @@ Return a JSON object with these fields:
 
 
 def _copy_job_db():
+    if mysql_store.enabled():
+        return mysql_store.Connection(dictionaries=True)
     conn = sqlite3.connect(str(COPY_JOB_DB))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -131,16 +135,40 @@ def _copy_job_db():
     return conn
 
 
-_copy_job_db().close()
+if mysql_store.enabled():
+    with mysql_store.transaction() as conn:
+        conn.execute("""
+                CREATE TABLE IF NOT EXISTS copy_jobs (
+                    id VARCHAR(191) PRIMARY KEY,
+                    project_id VARCHAR(191),
+                    status LONGTEXT DEFAULT ('pending'),
+                    stage BIGINT DEFAULT 0,
+                    stage_msg LONGTEXT DEFAULT (''),
+                    marketplace LONGTEXT DEFAULT ('US'),
+                    product_type LONGTEXT DEFAULT (''),
+                    asins LONGTEXT DEFAULT ('[]'),
+                    product_notes LONGTEXT DEFAULT (''),
+                    image_paths LONGTEXT DEFAULT ('[]'),
+                    vision_result LONGTEXT,
+                    competitor_result LONGTEXT,
+                    result LONGTEXT,
+                    error LONGTEXT,
+                    created_at DOUBLE,
+                    updated_at DOUBLE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+                """)
+else:
+    _copy_job_db().close()
 
 # Migration: link copy jobs to a listing project so the result can be restored
-try:
-    _cjc = _copy_job_db()
-    _cjc.execute("ALTER TABLE copy_jobs ADD COLUMN project_id TEXT")
-    _cjc.commit()
-    _cjc.close()
-except Exception:
-    logger.debug("_copy_job_db 失败（旁路，已忽略）", exc_info=True)
+if not mysql_store.enabled():
+    try:
+        _cjc = _copy_job_db()
+        _cjc.execute("ALTER TABLE copy_jobs ADD COLUMN project_id TEXT")
+        _cjc.commit()
+        _cjc.close()
+    except Exception:
+        logger.debug("_copy_job_db 失败（旁路，已忽略）", exc_info=True)
 
 
 class CopyJobReq(BaseModel):

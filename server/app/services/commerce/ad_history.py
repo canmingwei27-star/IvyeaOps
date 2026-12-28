@@ -6,6 +6,8 @@ import time
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 
+
+from app.core import mysql_store
 from app.core import hub_settings as hs
 from app.core.errors import ServiceError
 from app.services import lingxing_service as gw
@@ -39,6 +41,10 @@ def _day(n=0):
 
 @contextmanager
 def db(write=False):
+    if mysql_store.enabled():
+        with ledger.db(write) as c:
+            yield c
+        return
     with ledger.db() as c:
         if not c.execute("SELECT 1 FROM sqlite_master WHERE name='ad_watch'").fetchone():
             c.executescript(SCHEMA)
@@ -250,7 +256,7 @@ def reserve(ticket):
 
 
 def inbox_items():
-    if not ledger._path().exists():
+    if not (mysql_store.enabled() or ledger._path().exists()):
         return []
     with db() as c:
         rows = c.execute("SELECT * FROM ad_changes WHERE ts>? ORDER BY ts DESC LIMIT 40", (time.time()-604800,)).fetchall()

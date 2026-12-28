@@ -9,6 +9,8 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+
+from app.core import mysql_store
 from app.core.errors import ServiceError
 from app.services import warehouse
 from . import member, routing, service, sprite_research, state
@@ -213,7 +215,7 @@ async def run(job):
 async def _worker(source):
     while True:
         try:
-            if state.path().exists() and (job := _claim(source, time.time())):
+            if (mysql_store.enabled() or state.path().exists()) and (job := _claim(source, time.time())):
                 await run(job)
         except Exception as exc:
             logger.warning("warehouse refresh %s %s", source, type(exc).__name__)

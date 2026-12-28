@@ -556,7 +556,6 @@ def maybe_synchronize(min_interval: float = 3.0) -> int:
     finally:
         with db_conn() as conn:
             conn.execute(
-                "INSERT INTO scan_state(id, last_scanned_at) VALUES(1, ?) "
-                "ON CONFLICT(id) DO UPDATE SET last_scanned_at = excluded.last_scanned_at",
+                "REPLACE INTO scan_state(id, last_scanned_at) VALUES(1, ?)",
                 (str(now),))
     return n

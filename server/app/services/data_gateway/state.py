@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import sqlite3
+
+from app.core import mysql_store
 from contextlib import closing, contextmanager
 
 from app.core.config import settings
@@ -39,8 +41,114 @@ def path():
     return settings.data_dir / "members.sqlite3"
 
 
+_MYSQL_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS permissions (
+        `source` VARCHAR(191) NOT NULL,
+        `enabled` BIGINT,
+        `node` LONGTEXT,
+        `cap` BIGINT,
+        `reason` LONGTEXT,
+        `changed` DOUBLE,
+        `actor` LONGTEXT,
+        `rev` LONGTEXT,
+        `next` DOUBLE DEFAULT 0,
+        PRIMARY KEY (source)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS dispatch (
+        `id` VARCHAR(191) NOT NULL,
+        `source` VARCHAR(191),
+        `node` LONGTEXT,
+        `started` DOUBLE,
+        `task` LONGTEXT,
+        `status` LONGTEXT,
+        `ended` DOUBLE DEFAULT 0,
+        PRIMARY KEY (id),
+        INDEX monthly (source, started)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS workbench (
+        `source` VARCHAR(191) NOT NULL,
+        `rev` LONGTEXT NOT NULL,
+        PRIMARY KEY (source)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS browser_grants (
+        `source` VARCHAR(191) NOT NULL,
+        `rev` LONGTEXT NOT NULL,
+        `session` LONGTEXT NOT NULL,
+        PRIMARY KEY (source)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS shop_bridge (
+        `id` BIGINT NOT NULL,
+        `endpoint` LONGTEXT,
+        `token` LONGTEXT,
+        `rev` LONGTEXT,
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS web_refresh (
+        `scope` VARCHAR(191) NOT NULL,
+        `site` VARCHAR(191) NOT NULL,
+        `source` LONGTEXT,
+        `rev` LONGTEXT,
+        `enabled` BIGINT DEFAULT 0,
+        `clock` LONGTEXT,
+        `zone` LONGTEXT,
+        `due` DOUBLE DEFAULT 0,
+        `status` LONGTEXT DEFAULT ('idle'),
+        `run` LONGTEXT DEFAULT (''),
+        `updated` DOUBLE DEFAULT 0,
+        `total` BIGINT DEFAULT 0,
+        `done` BIGINT DEFAULT 0,
+        `failed` BIGINT DEFAULT 0,
+        `detail` LONGTEXT DEFAULT (''),
+        PRIMARY KEY (scope, site)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS web_bi_days (
+        `rev` VARCHAR(191) NOT NULL,
+        `day` VARCHAR(191) NOT NULL,
+        PRIMARY KEY (rev, day)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS web_ad_reviews (
+        `rev` VARCHAR(191) NOT NULL,
+        `report` VARCHAR(191) NOT NULL,
+        `fingerprint` VARCHAR(191) NOT NULL,
+        `goal` DOUBLE NOT NULL,
+        `results` LONGTEXT,
+        `created` DOUBLE,
+        PRIMARY KEY (rev, report, fingerprint, goal)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS web_ad_tasks (
+        `id` VARCHAR(191) NOT NULL,
+        `rev` VARCHAR(191) NOT NULL,
+        `signature` VARCHAR(191) NOT NULL,
+        `report` LONGTEXT,
+        `fingerprint` LONGTEXT,
+        `candidate` LONGTEXT NOT NULL,
+        `created` DOUBLE,
+        `updated` DOUBLE,
+        `actor` LONGTEXT,
+        `status` LONGTEXT,
+        `note` LONGTEXT DEFAULT (''),
+        `native` LONGTEXT DEFAULT (''),
+        PRIMARY KEY (id),
+        UNIQUE (rev, signature)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS web_market (
+        `site` VARCHAR(191) NOT NULL,
+        `rev` LONGTEXT,
+        `query` LONGTEXT,
+        `node` LONGTEXT DEFAULT (''),
+        `fetched` DOUBLE DEFAULT 0,
+        PRIMARY KEY (site)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+)
+
+
 @contextmanager
 def db(write=False):
+    if mysql_store.enabled():
+        mysql_store.ensure_schema(_MYSQL_SCHEMA)
+        with mysql_store.module_transaction("gateway" if write else "") as connection:
+            yield connection
+        return
     file = path()
     file.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(str(file), timeout=10)) as c, c:

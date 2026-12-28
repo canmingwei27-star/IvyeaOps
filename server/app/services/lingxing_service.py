@@ -23,6 +23,8 @@ import asyncio
 import logging
 import json
 import sqlite3
+
+from app.core import mysql_store
 import time
 import uuid
 from datetime import datetime, timezone
@@ -96,19 +98,94 @@ def _db_path() -> Path:
     return settings.data_dir / "lingxing.sqlite3"
 
 
-def _connect() -> sqlite3.Connection:
+def _connect():
+    if mysql_store.enabled():
+        return mysql_store.Connection()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(_db_path()), timeout=10)
     conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 
-def connect() -> sqlite3.Connection:
-    """Public handle to the shared lingxing SQLite db (audit + cache + tickets)."""
+def connect():
+    """Public handle to the shared LingXing database (audit + cache + tickets)."""
     return _connect()
 
 
 def init_db() -> None:
+    if mysql_store.enabled():
+        with mysql_store.transaction() as conn:
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS lingxing_audit (
+                id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+                ts          VARCHAR(191) NOT NULL,
+                caller      LONGTEXT,
+                tool        LONGTEXT,
+                kind        LONGTEXT,
+                args_json   LONGTEXT,
+                ok          BIGINT,
+                status      LONGTEXT,
+                detail      LONGTEXT,
+                latency_ms  BIGINT,
+                INDEX ix_lingxing_audit_ts (ts)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+            """)
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS lingxing_cache (
+                dataset     VARCHAR(191) NOT NULL,
+                params_hash VARCHAR(191) NOT NULL,
+                params_json LONGTEXT,
+                payload_json LONGTEXT,
+                synced_at   LONGTEXT,
+                PRIMARY KEY (dataset, params_hash)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+            """)
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS lingxing_auto_runs (
+                id          VARCHAR(191) PRIMARY KEY,
+                started_at  VARCHAR(191),
+                finished_at LONGTEXT,
+                status      LONGTEXT,
+                `trigger`     LONGTEXT,
+                scope_json  LONGTEXT,
+                metrics_json LONGTEXT,
+                proposals_json LONGTEXT,
+                summary     LONGTEXT,
+                error       LONGTEXT
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+            """)
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS lingxing_op_ticket (
+                id          VARCHAR(191) PRIMARY KEY,
+                created_at  VARCHAR(191),
+                updated_at  LONGTEXT,
+                source      LONGTEXT,
+                status      VARCHAR(191),
+                intent_json LONGTEXT,
+                reviews_json LONGTEXT,
+                guardrail_json LONGTEXT,
+                snapshot_json LONGTEXT,
+                result_json LONGTEXT,
+                decided_by  LONGTEXT,
+                error       LONGTEXT
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+            """)
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS lingxing_optimizer_runs (
+                id          VARCHAR(191) PRIMARY KEY,
+                sid         BIGINT,
+                started_at  VARCHAR(191),
+                finished_at LONGTEXT,
+                status      LONGTEXT,
+                phase       LONGTEXT,
+                done        BIGINT,
+                total       BIGINT,
+                summary     LONGTEXT,
+                result_json LONGTEXT,
+                error       LONGTEXT
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+            """)
+        return
     conn = _connect()
     try:
         conn.execute(

@@ -8,6 +8,8 @@ import time
 import uuid
 from datetime import datetime, timezone
 
+
+from app.core import mysql_store
 from app.core import hub_settings as hs
 from app.core.errors import ServiceError
 from app.services import lingxing_data, lingxing_optimizer, lingxing_service as gw
@@ -121,7 +123,7 @@ async def sync(sid, *, scheduled=False):
 
 
 async def daily():
-    if not ledger._path().exists() or not gw.is_master_enabled():
+    if not (mysql_store.enabled() or ledger._path().exists()) or not gw.is_master_enabled():
         return
     with history.db() as c:
         sids = [r[0] for r in c.execute("SELECT sid FROM ad_watch WHERE active=1 AND "

@@ -8,6 +8,8 @@ import hashlib
 import logging
 import re
 import sqlite3
+
+from app.core import mysql_store
 import subprocess
 import sys
 from datetime import datetime
@@ -129,7 +131,24 @@ def _sanitize(text: str) -> str:
     return text
 
 
-def _get_db() -> sqlite3.Connection:
+def _get_db():
+    if mysql_store.enabled():
+        conn = mysql_store.Connection(dictionaries=True)
+        try:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS sessions (
+                    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                    ts VARCHAR(64) NOT NULL,
+                    title TEXT NOT NULL DEFAULT (''),
+                    content LONGTEXT NOT NULL,
+                    source VARCHAR(64) NOT NULL DEFAULT 'tmux',
+                    INDEX idx_sessions_source (source, id)
+                ) ENGINE=InnoDB
+            """)
+            return conn
+        except Exception:
+            conn.close()
+            raise
     conn = sqlite3.connect(str(_DB_PATH))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")

@@ -1,22 +1,37 @@
-# MySQL 迁移预检和离线导入
+# web1 使用现有 MySQL 8.4 实例
 
-本流程用于盘点 SQLite 数据和验证离线导入。应用的日常读写切换还需要按业务模块落地 MySQL 表结构、查询和备份恢复。仅完成离线导入时，生产服务继续使用原数据。
+## 新设备或空库切换
 
-迁移目标为飞牛上已有的 MySQL 实例。给 IvyeaOps 预备单独的数据库和账号，在独立空库演练。正式接入时使用应用容器能访问的实例地址，保留现有 Compose 项目的端口和卷。
+在已有实例上由管理员执行以下 SQL。先替换密码，可将 % 限制为应用所在网段。仅授权 web1 库，应用启动和首次访问模块时会建表。
 
-## 与 Amazon-work-web 一致的数据库布局
+```sql
+CREATE DATABASE web1 CHARACTER SET utf8mb4;
+CREATE USER 'web1app'@'%' IDENTIFIED BY '替换为数据库专用密码';
+GRANT ALL PRIVILEGES ON web1.* TO 'web1app'@'%';
+```
 
-复用已有 MySQL 8.4 容器。web1 使用独立数据库 `web1` 和专用应用账号。按 Amazon-work-web 的方式通过 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD` 配置应用容器。两个站点各自管理自己的数据表。
+在项目 .env 中添加以下配置，并保留管理员密码、密钥和站点地址。
 
-系统设置可在测试环境设置 `WEB1_MYSQL_SETTINGS=1`，使用 `web1_kv` 中的 JSON 文档。首读以原配置初始化，后续设置合并在行锁保护下完成。原数据卷中的密钥文件用于解密已有凭据，迁移时需随备份保留。配置数据库连接后，连接异常会显式报错，避免把更新写到另一份配置。
+```dotenv
+WEB1_MYSQL_CORE=1
+DB_HOST=替换为容器可访问的数据库地址
+DB_PORT=3306
+DB_NAME=web1
+DB_USER=web1app
+DB_PASSWORD=替换为数据库专用密码
+```
 
-在独立测试环境使用 `WEB1_MYSQL_CORE=1`，可同时验证系统设置、注册用户和权限、审计、后台作业、MCP 令牌、经营分析仓库、任务台会话、知识库对话和智能体会话。该开关会从 MySQL 读取这些模块的数据，启用前请使用独立数据库。现有 SQLite 表的数据不会被自动导入。
+执行 `docker compose up -d --force-recreate app updater`。既有项目如需空白重建，应先停写并换用全新业务卷，避免旧配置初始化到空库。此开关不导入旧 SQLite 表。关闭开关会使用本地存储。
 
-空站切换可以省掉历史数据导入。终端会话、业务工单、领星及其他模块完成 MySQL 改造，并通过空库启动与业务验证后，再切换生产和清理旧数据卷。
+用户权限、设置、作业、MCP 令牌、审计、BI、领星、工单、终端、智能体会话、历史记录、Listing、翻译、定时任务、订单账本、广告、数据网关、邮件、库存、关注列表等模块共用该连接。上传文件和第三方工具的本地文件仍使用卷。
 
-## 盘点
+## 验证与备份
 
-从飞牛导出工作台数据卷的备份副本，并将其放在只能由运维访问的目录。对副本执行：
+检查 3081 端口的 /api/health，登录并保存测试设置，重建 app 后确认设置仍在。用专用账号执行 `SHOW TABLES FROM web1`，核对相应模块写入。空库需要重新配置 MCP。确认业务正常后再清理原项目独占的旧卷。
+
+更新助手的卷备份不包含 MySQL。停写后用 mysqldump 导出 web1，同时保存业务卷和 .env。恢复时使用同一时间点的数据库、文件和密钥。
+
+## 旧数据离线预检
 
 ```sh
 python scripts/mysql-preflight.py /path/to/data-copy --count-rows > mysql-inventory.json

@@ -19,6 +19,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import sqlite3
+
+from app.core import mysql_store
 import time
 import uuid
 from io import BytesIO
@@ -67,6 +69,8 @@ TARGET_LANGS: dict[str, dict[str, str]] = {
 
 
 def _db() -> sqlite3.Connection:
+    if mysql_store.enabled():
+        return mysql_store.Connection(dictionaries=True)
     conn = sqlite3.connect(str(DB_PATH))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -94,16 +98,40 @@ def _db() -> sqlite3.Connection:
     return conn
 
 
-_db().close()
+if mysql_store.enabled():
+    with mysql_store.transaction() as conn:
+        conn.execute("""
+                CREATE TABLE IF NOT EXISTS workspace_images (
+                    id VARCHAR(191) PRIMARY KEY,
+                    filename LONGTEXT NOT NULL,
+                    original_name LONGTEXT,
+                    source LONGTEXT,
+                    lang LONGTEXT,
+                    parent_id LONGTEXT,
+                    project_id LONGTEXT,
+                    folder_id VARCHAR(191),
+                    created_at DOUBLE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+                """)
+        conn.execute("""
+                CREATE TABLE IF NOT EXISTS folders (
+                    id VARCHAR(191) PRIMARY KEY,
+                    name LONGTEXT,
+                    created_at DOUBLE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+                """)
+else:
+    _db().close()
 
 # Migration: add folder_id to pre-existing workspace_images tables.
-try:
-    _mig = _db()
-    _mig.execute("ALTER TABLE workspace_images ADD COLUMN folder_id TEXT")
-    _mig.commit()
-    _mig.close()
-except Exception:
-    logger.debug("_db 失败（旁路，已忽略）", exc_info=True)
+if not mysql_store.enabled():
+    try:
+        _mig = _db()
+        _mig.execute("ALTER TABLE workspace_images ADD COLUMN folder_id TEXT")
+        _mig.commit()
+        _mig.close()
+    except Exception:
+        logger.debug("_db 失败（旁路，已忽略）", exc_info=True)
 
 
 def _row_to_item(r: sqlite3.Row) -> dict:
@@ -322,9 +350,11 @@ def list_folders():
     conn = _db()
     folders = conn.execute("SELECT * FROM folders ORDER BY created_at ASC").fetchall()
     # image count per folder (folder_id may be NULL/'' for unfiled)
-    counts = dict(conn.execute(
-        "SELECT COALESCE(folder_id,''), COUNT(*) FROM workspace_images GROUP BY COALESCE(folder_id,'')"
-    ).fetchall())
+    totals = conn.execute(
+        "SELECT COALESCE(folder_id,'') AS folder, COUNT(*) AS n"
+        " FROM workspace_images GROUP BY COALESCE(folder_id,'')"
+    ).fetchall()
+    counts = {row["folder"]: row["n"] for row in totals}
     conn.close()
     return {
         "folders": [{"id": f["id"], "name": f["name"], "count": counts.get(f["id"], 0)} for f in folders],

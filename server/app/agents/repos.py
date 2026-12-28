@@ -12,6 +12,8 @@ import json
 import logging
 import posixpath
 import sqlite3
+
+from app.core import mysql_store
 import uuid
 from pathlib import Path
 from typing import Any, Optional
@@ -140,9 +142,13 @@ _SESSION_COLS = (
 )
 
 
+def _sessions_table():
+    return "native_sessions" if mysql_store.enabled() else "sessions"
+
+
 def get_session_by_id(conn: sqlite3.Connection, session_id: str) -> Optional[sqlite3.Row]:
     return conn.execute(
-        f"""SELECT {_SESSION_COLS} FROM sessions
+        f"""SELECT {_SESSION_COLS} FROM {_sessions_table()}
             WHERE session_id = ? ORDER BY updated_at DESC LIMIT 1""",
         (session_id,),
     ).fetchone()
@@ -150,13 +156,13 @@ def get_session_by_id(conn: sqlite3.Connection, session_id: str) -> Optional[sql
 
 def get_all_sessions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
-        f"SELECT {_SESSION_COLS} FROM sessions WHERE isArchived = 0"
+        f"SELECT {_SESSION_COLS} FROM {_sessions_table()} WHERE isArchived = 0"
     ).fetchall()
 
 
 def get_archived_sessions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
-        f"""SELECT {_SESSION_COLS} FROM sessions WHERE isArchived = 1
+        f"""SELECT {_SESSION_COLS} FROM {_sessions_table()} WHERE isArchived = 1
             ORDER BY datetime(COALESCE(updated_at, created_at)) DESC, session_id DESC"""
     ).fetchall()
 
@@ -165,7 +171,7 @@ def get_sessions_by_project_path_including_archived(
     conn: sqlite3.Connection, project_path: str
 ) -> list[sqlite3.Row]:
     return conn.execute(
-        f"SELECT {_SESSION_COLS} FROM sessions WHERE project_path = ?",
+        f"SELECT {_SESSION_COLS} FROM {_sessions_table()} WHERE project_path = ?",
         (normalize_project_path(project_path),),
     ).fetchall()
 
@@ -174,7 +180,7 @@ def get_sessions_by_project_path_page(
     conn: sqlite3.Connection, project_path: str, limit: int, offset: int
 ) -> list[sqlite3.Row]:
     return conn.execute(
-        f"""SELECT {_SESSION_COLS} FROM sessions
+        f"""SELECT {_SESSION_COLS} FROM {_sessions_table()}
             WHERE project_path = ? AND isArchived = 0
             ORDER BY datetime(COALESCE(updated_at, created_at)) DESC, session_id DESC
             LIMIT ? OFFSET ?""",
@@ -184,7 +190,7 @@ def get_sessions_by_project_path_page(
 
 def count_sessions_by_project_path(conn: sqlite3.Connection, project_path: str) -> int:
     row = conn.execute(
-        "SELECT COUNT(*) AS c FROM sessions WHERE project_path = ? AND isArchived = 0",
+        f"SELECT COUNT(*) AS c FROM {_sessions_table()} WHERE project_path = ? AND isArchived = 0",
         (normalize_project_path(project_path),),
     ).fetchone()
     return int(row["c"] if row else 0)
@@ -192,7 +198,7 @@ def count_sessions_by_project_path(conn: sqlite3.Connection, project_path: str) 
 
 def delete_sessions_by_project_path(conn: sqlite3.Connection, project_path: str) -> None:
     conn.execute(
-        "DELETE FROM sessions WHERE project_path = ?",
+        f"DELETE FROM {_sessions_table()} WHERE project_path = ?",
         (normalize_project_path(project_path),),
     )
 
@@ -204,33 +210,37 @@ def create_session(conn: sqlite3.Connection, session_id: str, provider: str, pro
     Port of sessions.db.ts createSession."""
     normalized = normalize_project_path(project_path)
     create_project_path(conn, normalized)
+    table = _sessions_table()
+    upsert = ("AS incoming ON DUPLICATE KEY UPDATE" if mysql_store.enabled()
+              else "ON CONFLICT(session_id) DO UPDATE SET")
+    incoming = "incoming" if mysql_store.enabled() else "excluded"
     conn.execute(
-        """INSERT INTO sessions (session_id, provider, custom_name, project_path, jsonl_path,
+        f"""INSERT INTO {table} (session_id, provider, custom_name, project_path, jsonl_path,
                                  isArchived, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, 0, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))
-           ON CONFLICT(session_id) DO UPDATE SET
-             provider = excluded.provider,
-             updated_at = excluded.updated_at,
-             project_path = excluded.project_path,
-             jsonl_path = excluded.jsonl_path,
+           {upsert}
+             provider = {incoming}.provider,
+             updated_at = {incoming}.updated_at,
+             project_path = {incoming}.project_path,
+             jsonl_path = {incoming}.jsonl_path,
              isArchived = 0,
-             custom_name = COALESCE(excluded.custom_name, sessions.custom_name)""",
+             custom_name = COALESCE({incoming}.custom_name, {table}.custom_name)""",
         (session_id, provider, custom_name, normalized, jsonl_path, created_at, updated_at))
     return session_id
 
 
 def update_session_custom_name(conn: sqlite3.Connection, session_id: str, custom_name: str) -> None:
     conn.execute(
-        "UPDATE sessions SET custom_name = ? WHERE session_id = ?", (custom_name, session_id)
+        f"UPDATE {_sessions_table()} SET custom_name = ? WHERE session_id = ?", (custom_name, session_id)
     )
 
 
 def update_session_is_archived(conn: sqlite3.Connection, session_id: str, is_archived: bool) -> None:
     conn.execute(
-        "UPDATE sessions SET isArchived = ? WHERE session_id = ?",
+        f"UPDATE {_sessions_table()} SET isArchived = ? WHERE session_id = ?",
         (1 if is_archived else 0, session_id),
     )
 
 
 def delete_session_by_id(conn: sqlite3.Connection, session_id: str) -> bool:
-    return conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,)).rowcount > 0
+    return conn.execute(f"DELETE FROM {_sessions_table()} WHERE session_id = ?", (session_id,)).rowcount > 0

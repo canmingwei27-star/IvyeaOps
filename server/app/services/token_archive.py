@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+
+from app.core import mysql_store
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any, Dict, List
@@ -29,12 +31,37 @@ _LOCAL_TZ = timezone(timedelta(hours=8))
 DB_PATH = Path(settings.data_dir / "token_archive.sqlite3")
 
 
+_MYSQL_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS token_daily (
+        `day` VARCHAR(191) NOT NULL,
+        `source` VARCHAR(191) NOT NULL,
+        `agent` VARCHAR(191) NOT NULL,
+        `model` VARCHAR(191) NOT NULL,
+        `sessions` BIGINT NOT NULL DEFAULT 0,
+        `input_tokens` BIGINT NOT NULL DEFAULT 0,
+        `output_tokens` BIGINT NOT NULL DEFAULT 0,
+        `cache_read` BIGINT NOT NULL DEFAULT 0,
+        `cache_write` BIGINT NOT NULL DEFAULT 0,
+        `credits` DOUBLE NOT NULL DEFAULT 0,
+        `updated_at` DOUBLE NOT NULL,
+        PRIMARY KEY (day, source, agent, model),
+        INDEX idx_token_daily_day (day)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+)
+
+
 def _connect() -> sqlite3.Connection:
+    if mysql_store.enabled():
+        mysql_store.ensure_schema(_MYSQL_SCHEMA)
+        return mysql_store.Connection()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     return sqlite3.connect(str(DB_PATH))
 
 
 def init_db() -> None:
+    if mysql_store.enabled():
+        mysql_store.ensure_schema(_MYSQL_SCHEMA)
+        return
     conn = _connect()
     try:
         conn.executescript(
@@ -140,18 +167,10 @@ def archive_run(lookback_days: int = 7) -> Dict[str, Any]:
     try:
         for (day, source, agent, model), b in buckets.items():
             conn.execute(
-                """INSERT INTO token_daily
+                """REPLACE INTO token_daily
                    (day, source, agent, model, sessions, input_tokens, output_tokens,
                     cache_read, cache_write, credits, updated_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)
-                   ON CONFLICT(day, source, agent, model) DO UPDATE SET
-                     sessions=excluded.sessions,
-                     input_tokens=excluded.input_tokens,
-                     output_tokens=excluded.output_tokens,
-                     cache_read=excluded.cache_read,
-                     cache_write=excluded.cache_write,
-                     credits=excluded.credits,
-                     updated_at=excluded.updated_at""",
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 (day, source, agent, model, b["sessions"], b["input"], b["output"],
                  b["cache_read"], b["cache_write"], round(b["credits"], 6), ts),
             )
@@ -167,7 +186,7 @@ def load_records(since: float) -> List[Dict[str, Any]]:
     ``ts`` is set to local noon of the archived day — only the day bucket
     matters downstream, and noon avoids any timezone-boundary drift.
     """
-    if not DB_PATH.exists():
+    if not mysql_store.enabled() and not DB_PATH.exists():
         return []
     # 读之前也过一遍 init_db：建表是 IF NOT EXISTS，但历史数据迁移挂在这儿，
     # 只靠归档任务触发的话，没跑过归档的部署会一直读到旧的脏行。

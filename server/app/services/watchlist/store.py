@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+
+from app.core import mysql_store
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -25,7 +27,127 @@ def db_path() -> str:
     return str(user_data_dir() / "home_monitor.sqlite3")
 
 
-def connect() -> sqlite3.Connection:
+_MYSQL_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS home_watch (
+        `id` VARCHAR(700) NOT NULL,
+        `asin` LONGTEXT NOT NULL,
+        `marketplace` LONGTEXT NOT NULL,
+        `data_source` LONGTEXT NOT NULL DEFAULT ('sorftime'),
+        `kind` LONGTEXT NOT NULL DEFAULT ('competitor'),
+        `label` LONGTEXT NOT NULL DEFAULT (''),
+        `ts` BIGINT NOT NULL,
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS home_snapshot (
+        `id` BIGINT NOT NULL AUTO_INCREMENT,
+        `asin` LONGTEXT NOT NULL,
+        `marketplace` LONGTEXT NOT NULL,
+        `data_source` LONGTEXT NOT NULL DEFAULT ('sorftime'),
+        `ts` BIGINT NOT NULL,
+        `metrics` LONGTEXT NOT NULL DEFAULT ('{}'),
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS home_category_snapshot (
+        `id` BIGINT NOT NULL AUTO_INCREMENT,
+        `node_id` LONGTEXT NOT NULL,
+        `marketplace` LONGTEXT NOT NULL,
+        `data_source` LONGTEXT NOT NULL DEFAULT ('sorftime'),
+        `ts` BIGINT NOT NULL,
+        `ranks` LONGTEXT NOT NULL DEFAULT ('{}'),
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS home_market_watch (
+        `id` VARCHAR(700) NOT NULL,
+        `query` LONGTEXT NOT NULL,
+        `marketplace` LONGTEXT NOT NULL,
+        `data_source` LONGTEXT NOT NULL DEFAULT ('sorftime'),
+        `label` LONGTEXT NOT NULL DEFAULT (''),
+        `ts` BIGINT NOT NULL,
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS home_market_snapshot (
+        `query_key` VARCHAR(512) NOT NULL,
+        `marketplace` VARCHAR(32) NOT NULL,
+        `data_source` LONGTEXT NOT NULL DEFAULT ('sorftime'),
+        `day` VARCHAR(16) NOT NULL,
+        `ts` BIGINT NOT NULL,
+        `search_volume` DOUBLE,
+        `total_sales` DOUBLE,
+        `avg_price` DOUBLE,
+        PRIMARY KEY (query_key, marketplace, day)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS home_asin_image (
+        `asin` VARCHAR(191) NOT NULL,
+        `marketplace` VARCHAR(32) NOT NULL,
+        `image` LONGTEXT NOT NULL,
+        `ts` BIGINT NOT NULL,
+        PRIMARY KEY (asin, marketplace)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS home_category_result (
+        `query_key` VARCHAR(512) NOT NULL,
+        `marketplace` VARCHAR(32) NOT NULL,
+        `data_source` LONGTEXT NOT NULL DEFAULT ('sorftime'),
+        `ts` BIGINT NOT NULL,
+        `data` LONGTEXT NOT NULL DEFAULT (''),
+        PRIMARY KEY (query_key, marketplace)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS home_market_node (
+        `mid` VARCHAR(700) NOT NULL,
+        `data_source` LONGTEXT NOT NULL DEFAULT ('sorftime'),
+        `node_id` LONGTEXT NOT NULL,
+        `category_name` LONGTEXT NOT NULL DEFAULT (''),
+        `ts` BIGINT NOT NULL,
+        PRIMARY KEY (mid)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS home_keyword (
+        `id` VARCHAR(700) NOT NULL,
+        `keyword` LONGTEXT NOT NULL,
+        `marketplace` LONGTEXT NOT NULL,
+        `data_source` LONGTEXT NOT NULL DEFAULT ('sorftime'),
+        `label` LONGTEXT NOT NULL DEFAULT (''),
+        `ts` BIGINT NOT NULL,
+        `data` LONGTEXT NOT NULL DEFAULT (''),
+        `data_ts` BIGINT,
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS home_keyword_extends (
+        `id` VARCHAR(700) NOT NULL,
+        `keyword` LONGTEXT NOT NULL,
+        `marketplace` LONGTEXT NOT NULL,
+        `data_source` LONGTEXT NOT NULL DEFAULT ('sorftime'),
+        `ts` BIGINT NOT NULL,
+        `data` LONGTEXT NOT NULL DEFAULT ('[]'),
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+)
+
+
+class WatchConnection(mysql_store.Connection):
+    """Keep each principal's watch lists and snapshots in an isolated table set."""
+
+    def __init__(self):
+        from app.core.security import ADMIN_ID, current_user
+
+        user = current_user.get()
+        self.prefix = "home_"
+        if user and user.get("role") != "admin" and user.get("id") not in (None, ADMIN_ID):
+            self.prefix = f"user_{int(user['id'])}_home_"
+        mysql_store.ensure_schema(tuple(self._scope(sql) for sql in _MYSQL_SCHEMA))
+        super().__init__(dictionaries=True, autocommit=True)
+
+    def _scope(self, sql):
+        return sql.replace("home_", self.prefix)
+
+    def execute(self, sql, params=()):
+        return super().execute(self._scope(sql), params)
+
+    def executemany(self, sql, rows):
+        return super().executemany(self._scope(sql), rows)
+
+
+def connect():
+    if mysql_store.enabled():
+        return WatchConnection()
     path = db_path()
     conn = sqlite3.connect(path, isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
@@ -308,7 +430,7 @@ def trim_snapshots(
 ) -> None:
     conn.execute(
         "DELETE FROM home_snapshot WHERE asin=? AND marketplace=? AND data_source=? AND id NOT IN "
-        "(SELECT id FROM home_snapshot WHERE asin=? AND marketplace=? AND data_source=? "
-        "ORDER BY ts DESC LIMIT ?)",
+        "(SELECT id FROM (SELECT id FROM home_snapshot WHERE asin=? AND marketplace=? AND data_source=? "
+        "ORDER BY ts DESC LIMIT ?) AS latest)",
         (asin, marketplace, data_source, asin, marketplace, data_source, SNAPSHOT_MAX_PER_ASIN),
     )

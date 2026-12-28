@@ -11,6 +11,8 @@ import hashlib
 import json
 import secrets
 import sqlite3
+
+from app.core import mysql_store
 import threading
 import time
 from pathlib import Path
@@ -50,11 +52,69 @@ def _path() -> Path:
     return Path(settings.data_dir) / "desk.sqlite3"
 
 
+_MYSQL_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS nodes (
+        `id` VARCHAR(191) NOT NULL,
+        `name` LONGTEXT NOT NULL,
+        `token_hash` VARCHAR(191) NOT NULL,
+        `created_at` DOUBLE NOT NULL,
+        `last_seen` DOUBLE,
+        `revoked_at` DOUBLE,
+        `info` LONGTEXT NOT NULL DEFAULT ('{}'),
+        PRIMARY KEY (id),
+        UNIQUE (token_hash)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS tasks (
+        `id` VARCHAR(191) NOT NULL,
+        `node_id` LONGTEXT,
+        `type` LONGTEXT NOT NULL,
+        `params` LONGTEXT NOT NULL,
+        `status` VARCHAR(191) NOT NULL,
+        `title` LONGTEXT NOT NULL DEFAULT (''),
+        `created_by` LONGTEXT NOT NULL DEFAULT (''),
+        `created_at` DOUBLE NOT NULL,
+        `updated_at` DOUBLE NOT NULL,
+        `dispatched_at` DOUBLE,
+        `started_at` DOUBLE,
+        `finished_at` DOUBLE,
+        `result` LONGTEXT,
+        `error` LONGTEXT,
+        `cancel` BIGINT NOT NULL DEFAULT 0,
+        PRIMARY KEY (id),
+        INDEX tasks_status (status, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS steps (
+        `task_id` VARCHAR(191) NOT NULL,
+        `seq` BIGINT NOT NULL,
+        `body` LONGTEXT NOT NULL,
+        `at` DOUBLE NOT NULL,
+        PRIMARY KEY (task_id, seq)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS confirms (
+        `id` VARCHAR(191) NOT NULL,
+        `task_id` VARCHAR(191) NOT NULL,
+        `body` LONGTEXT NOT NULL,
+        `asked_at` DOUBLE NOT NULL,
+        `deadline` DOUBLE NOT NULL,
+        `decision` LONGTEXT,
+        `decided_by` LONGTEXT,
+        `decided_at` DOUBLE,
+        PRIMARY KEY (id),
+        INDEX confirms_task (task_id, asked_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+)
+
+
 @contextmanager
 def _conn():
     current = getattr(_tx, "connection", None)
     if current is not None:
         yield current
+        return
+    if mysql_store.enabled():
+        mysql_store.ensure_schema(_MYSQL_SCHEMA)
+        with mysql_store.module_transaction("desk") as connection:
+            yield connection
         return
     p = _path()
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -77,7 +137,8 @@ def atomic(fn):
         if getattr(_tx, "connection", None) is not None:
             return fn(*args, **kwargs)
         with _lock, _conn() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            if not mysql_store.enabled():
+                conn.execute("BEGIN IMMEDIATE")
             _tx.connection = conn
             try:
                 return fn(*args, **kwargs)

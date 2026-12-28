@@ -432,7 +432,7 @@ def _save_opt_run(run: Dict[str, Any]) -> None:
     conn = _gw.connect()
     try:
         conn.execute(
-            "INSERT OR REPLACE INTO lingxing_optimizer_runs "
+            "REPLACE INTO lingxing_optimizer_runs "
             "(id,sid,started_at,finished_at,status,phase,done,total,summary,result_json,error) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (run["id"], run.get("sid"), run.get("started_at"), run.get("finished_at"),

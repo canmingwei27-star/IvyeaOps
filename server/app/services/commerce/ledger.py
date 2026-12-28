@@ -5,6 +5,8 @@ import hashlib
 import json
 import secrets
 import sqlite3
+
+from app.core import mysql_store
 import time
 from contextlib import closing, contextmanager
 
@@ -33,8 +35,134 @@ def _path():
     return settings.data_dir / "commerce.sqlite3"
 
 
+_MYSQL_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS orders (
+        `id` VARCHAR(191) NOT NULL,
+        `kind` VARCHAR(191),
+        `scope` VARCHAR(191),
+        `actor` LONGTEXT,
+        `subject` VARCHAR(191),
+        `status` VARCHAR(191),
+        `created` DOUBLE,
+        `expires` DOUBLE,
+        `updated` DOUBLE,
+        `payload` LONGTEXT,
+        `receipt` LONGTEXT DEFAULT ('{}'),
+        `follow_at` DOUBLE DEFAULT 0,
+        `checks` BIGINT DEFAULT 0,
+        PRIMARY KEY (id),
+        INDEX by_due (follow_at),
+        INDEX by_subject (kind, subject, status),
+        INDEX by_scope (kind, scope, created)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS circuits (
+        `channel` VARCHAR(191) NOT NULL,
+        `sid` VARCHAR(191) NOT NULL,
+        `errors` BIGINT,
+        `blocked` DOUBLE,
+        `reason` LONGTEXT,
+        `updated` DOUBLE,
+        PRIMARY KEY (channel, sid)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS assets (
+        `digest` VARCHAR(191) NOT NULL,
+        `source` LONGTEXT,
+        `sha` LONGTEXT,
+        `expires` DOUBLE,
+        `owner` LONGTEXT,
+        PRIMARY KEY (digest)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS ad_watch (
+        `sid` VARCHAR(191) NOT NULL,
+        `active` BIGINT,
+        `permitted` BIGINT,
+        `locks` LONGTEXT,
+        `since` LONGTEXT,
+        `error` LONGTEXT,
+        `synced` DOUBLE DEFAULT 0,
+        `promo` BIGINT DEFAULT 1,
+        `last_try` DOUBLE DEFAULT 0,
+        PRIMARY KEY (sid)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS ad_observed (
+        `sid` VARCHAR(191) NOT NULL,
+        `day` VARCHAR(191) NOT NULL,
+        `run` LONGTEXT,
+        PRIMARY KEY (sid, day)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS ad_reports (
+        `sid` VARCHAR(191) NOT NULL,
+        `day` VARCHAR(191) NOT NULL,
+        `totals` LONGTEXT,
+        `stats` LONGTEXT,
+        PRIMARY KEY (sid, day)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS ad_actions (
+        `id` VARCHAR(191) NOT NULL,
+        `sid` VARCHAR(191),
+        `day` VARCHAR(191),
+        `rule` LONGTEXT,
+        `entity` LONGTEXT,
+        `target` DOUBLE,
+        `actor` LONGTEXT,
+        `verified` BIGINT DEFAULT 0,
+        `rolled` BIGINT DEFAULT 0,
+        PRIMARY KEY (id),
+        INDEX by_ad_day (sid, day)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS ad_reviews (
+        `id` VARCHAR(191) NOT NULL,
+        `sid` LONGTEXT,
+        `rule` LONGTEXT,
+        `day` LONGTEXT,
+        `score` LONGTEXT,
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS ad_reserved (
+        `id` VARCHAR(191) NOT NULL,
+        `sid` LONGTEXT,
+        `day` LONGTEXT,
+        `cents` BIGINT,
+        `entity` LONGTEXT,
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS ad_state (
+        `sid` VARCHAR(191) NOT NULL,
+        `rule` VARCHAR(191) NOT NULL,
+        `tier` LONGTEXT,
+        PRIMARY KEY (sid, rule)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS ad_changes (
+        `sid` LONGTEXT,
+        `rule` LONGTEXT,
+        `tier` LONGTEXT,
+        `ts` DOUBLE,
+        `reason` LONGTEXT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS staff_checks (
+        `day` VARCHAR(191) NOT NULL,
+        `role` VARCHAR(191) NOT NULL,
+        `pid` VARCHAR(191) NOT NULL,
+        `checked` DOUBLE,
+        `summary` LONGTEXT,
+        `notes` LONGTEXT,
+        PRIMARY KEY (day, role, pid)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+    """CREATE TABLE IF NOT EXISTS staff_schedule (
+        `id` BIGINT NOT NULL,
+        `enabled` BIGINT,
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+)
+
+
 @contextmanager
 def db(write=False):
+    if mysql_store.enabled():
+        mysql_store.ensure_schema(_MYSQL_SCHEMA)
+        with mysql_store.module_transaction("commerce" if write else "") as connection:
+            yield connection
+        return
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(str(path), timeout=10)) as conn, conn:
@@ -127,7 +255,7 @@ def finish(order, status, receipt, *, follow=0, checked=False):
 
 def due():
     now = time.time()
-    if not _path().exists():
+    if not (mysql_store.enabled() or _path().exists()):
         return []
     with db(True) as c:
         c.execute("DELETE FROM assets WHERE expires<?", (now,))

@@ -8,6 +8,8 @@ import time
 from contextlib import closing
 from datetime import date, timedelta
 
+
+from app.core import mysql_store
 from app.core.errors import ServiceError
 from app.services import lingxing_service, source_health
 from app.services.bots import employees, personas, roster
@@ -57,7 +59,7 @@ def install():
 
 def scheduled():
     with ledger.db() as c:
-        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='staff_schedule'").fetchone():
+        if mysql_store.enabled() or c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='staff_schedule'").fetchone():
             row = c.execute("SELECT enabled FROM staff_schedule WHERE id=1").fetchone()
             if row:
                 return bool(row[0])
@@ -67,7 +69,8 @@ def scheduled():
 
 def schedule(enabled):
     with ledger.db(True) as c:
-        c.execute("CREATE TABLE IF NOT EXISTS staff_schedule(id INTEGER PRIMARY KEY, enabled INTEGER)")
+        if not mysql_store.enabled():
+            c.execute("CREATE TABLE IF NOT EXISTS staff_schedule(id INTEGER PRIMARY KEY, enabled INTEGER)")
         c.execute("INSERT OR REPLACE INTO staff_schedule VALUES(1,?)", (enabled,))
     return overview()
 
@@ -194,7 +197,8 @@ CHECKS = {"scout": market_notes, "listing": listing_notes, "ads": ad_notes, "dat
 
 def _read():
     with ledger.db() as c:
-        c.execute(_SCHEMA)
+        if not mysql_store.enabled():
+            c.execute(_SCHEMA)
         out = {}
         for r in c.execute("SELECT * FROM staff_checks ORDER BY day DESC"):
             if r["pid"] in out:

@@ -23,6 +23,8 @@ import json
 import logging
 import threading
 import sqlite3
+
+from app.core import mysql_store
 import time
 import uuid
 from contextlib import contextmanager
@@ -87,7 +89,11 @@ def _db_path() -> Path:
 
 
 @contextmanager
-def _conn() -> Iterator[sqlite3.Connection]:
+def _conn() -> Iterator:
+    if mysql_store.enabled():
+        with mysql_store.transaction() as conn:
+            yield conn
+        return
     path = _db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=10)
@@ -100,6 +106,43 @@ def _conn() -> Iterator[sqlite3.Connection]:
 
 
 def init_db() -> None:
+    if mysql_store.enabled():
+        with mysql_store.transaction() as conn:
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS scheduled_tasks (
+                id         VARCHAR(191) PRIMARY KEY NOT NULL,
+                name       LONGTEXT NOT NULL DEFAULT (''),
+                cron       LONGTEXT NOT NULL DEFAULT (''),
+                prompt     LONGTEXT NOT NULL DEFAULT (''),
+                skill      LONGTEXT NOT NULL DEFAULT (''),
+                workspace  LONGTEXT NOT NULL DEFAULT (''),
+                enabled    BIGINT NOT NULL DEFAULT 1,
+                principal  LONGTEXT NOT NULL DEFAULT (''),
+                role       LONGTEXT NOT NULL DEFAULT ('user'),
+                created    DOUBLE NOT NULL DEFAULT 0,
+                updated    DOUBLE NOT NULL DEFAULT 0,
+                last_run   DOUBLE NOT NULL DEFAULT 0,
+                next_run   DOUBLE NOT NULL DEFAULT 0,
+                target LONGTEXT NOT NULL DEFAULT (''),
+                INDEX idx_sched_due (enabled,next_run)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+            """)
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS scheduled_runs (
+                id         VARCHAR(191) PRIMARY KEY NOT NULL,
+                task_id    VARCHAR(191) NOT NULL,
+                `trigger`    LONGTEXT NOT NULL DEFAULT ('scheduled'),
+                status     LONGTEXT NOT NULL DEFAULT ('running'),
+                started    DOUBLE NOT NULL DEFAULT 0,
+                finished   DOUBLE NOT NULL DEFAULT 0,
+                session_id LONGTEXT NOT NULL DEFAULT (''),
+                output     LONGTEXT NOT NULL DEFAULT (''),
+                error      LONGTEXT NOT NULL DEFAULT (''),
+                report LONGTEXT NOT NULL DEFAULT (''),
+                INDEX idx_sched_runs (task_id,started DESC)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+            """)
+        return
     with _conn() as conn:
         for ddl in _BASELINE_SCHEMA:
             conn.execute(ddl)
@@ -523,7 +566,7 @@ def _start_run(task_id: str, trigger: str) -> str:
     run_id = uuid.uuid4().hex[:12]
     with _conn() as conn:
         conn.execute(
-            "INSERT INTO scheduled_runs (id, task_id, trigger, status, started) VALUES (?,?,?,?,?)",
+            "INSERT INTO scheduled_runs (id, task_id, `trigger`, status, started) VALUES (?,?,?,?,?)",
             (run_id, task_id, trigger, "running", time.time()),
         )
     return run_id
@@ -541,7 +584,7 @@ def _finish_run(run_id: str, task_id: str, *, status: str, output: str = "",
         # 只留最近 N 条，别让历史无限长
         conn.execute(
             "DELETE FROM scheduled_runs WHERE task_id = ? AND id NOT IN "
-            "(SELECT id FROM scheduled_runs WHERE task_id = ? ORDER BY started DESC LIMIT ?)",
+            "(SELECT id FROM (SELECT id FROM scheduled_runs WHERE task_id = ? ORDER BY started DESC LIMIT ?) AS latest)",
             (task_id, task_id, MAX_RUNS_KEPT),
         )
 

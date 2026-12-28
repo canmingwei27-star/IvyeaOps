@@ -4,6 +4,8 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
+
+from app.core import mysql_store
 from app.core.errors import ServiceError
 from app.services import ivyea_agent_service as bridge
 
@@ -132,7 +134,7 @@ def call(op, target, params, **kw):
 
 
 def inbox_items():
-    if not ledger._path().exists():
+    if not (mysql_store.enabled() or ledger._path().exists()):
         return []
     with ledger.db() as c:
         rows = c.execute("SELECT * FROM circuits WHERE blocked>?", (time.time(),)).fetchall()

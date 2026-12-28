@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 import logging
 import sqlite3
+
+from app.core import mysql_store
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -60,7 +62,9 @@ def _sid() -> str:
     return uuid.uuid4().hex
 
 
-def _connect() -> sqlite3.Connection:
+def _connect():
+    if mysql_store.enabled():
+        return mysql_store.transaction()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
@@ -76,6 +80,36 @@ _MIGRATIONS: tuple = ()
 
 
 def init_db() -> None:
+    if mysql_store.enabled():
+        with mysql_store.transaction() as conn:
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS terminal_sessions (
+                id VARCHAR(191) PRIMARY KEY,
+                user_id VARCHAR(191) NOT NULL DEFAULT 'root',
+                title LONGTEXT NOT NULL,
+                shell LONGTEXT NOT NULL DEFAULT ('/bin/bash'),
+                workdir LONGTEXT,
+                status LONGTEXT NOT NULL DEFAULT ('idle'),
+                last_preview LONGTEXT NOT NULL DEFAULT (''),
+                created_at LONGTEXT NOT NULL,
+                updated_at VARCHAR(191) NOT NULL,
+                archived BIGINT NOT NULL DEFAULT 0,
+                INDEX idx_terminal_sessions_user_updated (user_id, archived, updated_at DESC)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+            """)
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS terminal_history (
+                id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                session_id VARCHAR(191) NOT NULL,
+                seq BIGINT NOT NULL,
+                stream LONGTEXT NOT NULL,
+                content LONGTEXT NOT NULL,
+                created_at LONGTEXT NOT NULL,
+                FOREIGN KEY(session_id) REFERENCES terminal_sessions(id) ON DELETE CASCADE,
+                UNIQUE INDEX idx_terminal_history_session_seq (session_id, seq)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+            """)
+        return
     with _connect() as conn:
         conn.executescript(
             """
@@ -211,8 +245,10 @@ def delete_session(session_id: str) -> None:
         # Run as a single implicit transaction; the connection uses
         # isolation_level=None (autocommit) but executescript / multi-stmt
         # via execute are atomic within sqlite's WAL.
-        conn.execute("BEGIN")
+        conn.execute("START TRANSACTION" if mysql_store.enabled() else "BEGIN")
         try:
+            if mysql_store.enabled():
+                conn.execute("SELECT id FROM terminal_sessions WHERE id=? FOR UPDATE", (session_id,))
             conn.execute("DELETE FROM terminal_history WHERE session_id = ?", (session_id,))
             cur = conn.execute("DELETE FROM terminal_sessions WHERE id = ?", (session_id,))
             if cur.rowcount == 0:
@@ -249,7 +285,8 @@ def add_history(
         return None
     ts = created_at or _now()
     with _write_lock, _connect() as conn:
-        row = conn.execute("SELECT id FROM terminal_sessions WHERE id = ?", (session_id,)).fetchone()
+        lock = " FOR UPDATE" if mysql_store.enabled() else ""
+        row = conn.execute("SELECT id FROM terminal_sessions WHERE id = ?" + lock, (session_id,)).fetchone()
         if not row:
             raise TerminalSessionError("终端会话不存在")
         seq_row = conn.execute(
@@ -358,8 +395,10 @@ def rotate_snapshot(session_id: str, content: str) -> dict[str, Any] | None:
         if not conn.execute("SELECT 1 FROM terminal_sessions WHERE id = ?", (session_id,)).fetchone():
             return None
 
-        conn.execute("BEGIN")
+        conn.execute("START TRANSACTION" if mysql_store.enabled() else "BEGIN")
         try:
+            if mysql_store.enabled():
+                conn.execute("SELECT id FROM terminal_sessions WHERE id=? FOR UPDATE", (session_id,))
             curr = _read_slot(conn, session_id, "snap_curr")
             prev = _read_slot(conn, session_id, "snap_prev")
             before = _read_slot(conn, session_id, "snap_before")

@@ -21,6 +21,8 @@ import json
 import os
 import re
 import sqlite3
+
+from app.core import mysql_store
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -117,11 +119,14 @@ def _scan_hub_sessions() -> dict[str, dict]:
     """Return {workdir: {sessions: [...], last_active: ts}} from agent_sessions."""
     from app.core.config import settings as _settings
     db_path = _settings.data_dir / "agent_sessions.sqlite3"
-    if not db_path.exists():
+    if not mysql_store.enabled() and not db_path.exists():
         return {}
     try:
-        conn = sqlite3.connect(str(db_path))
-        conn.row_factory = sqlite3.Row
+        if mysql_store.enabled():
+            conn = mysql_store.Connection(dictionaries=True)
+        else:
+            conn = sqlite3.connect(str(db_path))
+            conn.row_factory = sqlite3.Row
     except Exception:
         return {}
     grouped: dict[str, dict] = {}

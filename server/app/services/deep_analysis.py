@@ -17,6 +17,9 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+
+from app.core import mysql_store
+from app.services import mysql_history
 import time
 import uuid
 from typing import Any, AsyncGenerator, Dict, List
@@ -65,6 +68,18 @@ def save_history(*, tool: str, title: str, query: str, country: str = "US", prov
                  entry_id: str = "") -> str:
     ts = int(ts if ts is not None else time.time())
     entry_id = entry_id or uuid.uuid4().hex
+    if mysql_store.enabled():
+        return mysql_history.save("deep", {
+            "id": entry_id,
+            "tool": tool,
+            "title": title,
+            "query": query,
+            "country": country,
+            "provider": provider,
+            "elapsed_s": elapsed_s,
+            "ts": ts,
+            "report": report,
+        }, HISTORY_MAX)
     with history_connect() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO deep_history "
@@ -76,6 +91,8 @@ def save_history(*, tool: str, title: str, query: str, country: str = "US", prov
 
 
 def list_history() -> List[dict]:
+    if mysql_store.enabled():
+        return mysql_history.recent("deep", HISTORY_MAX)
     with history_connect() as conn:
         rows = conn.execute(
             "SELECT id,tool,title,query,country,provider,elapsed_s,ts,report "
@@ -84,6 +101,8 @@ def list_history() -> List[dict]:
 
 
 def delete_history(entry_id: str) -> dict:
+    if mysql_store.enabled():
+        return mysql_history.delete("deep", entry_id)
     with history_connect() as conn:
         conn.execute("DELETE FROM deep_history WHERE id=?", (entry_id,))
     return {"ok": True}
@@ -91,6 +110,13 @@ def delete_history(entry_id: str) -> dict:
 
 def history_mentioning(asin: str, limit: int = 20) -> List[Dict[str, Any]]:
     """查询对象里提到这个 ASIN 的分析记录（ASIN 详情页用）。"""
+    if mysql_store.enabled():
+        fields = ("id", "tool", "title", "query", "country", "ts")
+        return [
+            {field: row[field] for field in fields}
+            for row in mysql_history.recent("deep", HISTORY_MAX)
+            if asin.upper() in row["query"].upper()
+        ][:limit]
     conn = history_connect()
     try:
         rows = conn.execute(
