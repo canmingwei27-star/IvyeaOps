@@ -5,8 +5,15 @@ from __future__ import annotations
 from contextlib import closing
 import json
 import os
+import threading
+import time
+from copy import deepcopy
 
 from app.core import mysql_store
+
+_read_cache = {}
+_cache_lock = threading.Lock()
+_cache_seconds = 2.0
 
 
 def enabled():
@@ -36,11 +43,17 @@ def _seed(cur, key, load_seed):
 
 
 def read(key, load_seed):
+    with _cache_lock:
+        cached = _read_cache.get(key)
+        if cached and time.monotonic() - cached[0] < _cache_seconds:
+            return deepcopy(cached[1])
     with closing(mysql_store.connect()) as conn, conn.cursor() as cur:
         _seed(cur, key, load_seed)
         cur.execute("SELECT document FROM web1_kv WHERE document_key=%s", (key,))
         document = json.loads(cur.fetchone()[0])
         conn.commit()
+        with _cache_lock:
+            _read_cache[key] = (time.monotonic(), deepcopy(document))
         return document
 
 
@@ -54,4 +67,6 @@ def update(key, load_seed, change):
             (json.dumps(document, ensure_ascii=False), key),
         )
         conn.commit()
+        with _cache_lock:
+            _read_cache.pop(key, None)
         return result
