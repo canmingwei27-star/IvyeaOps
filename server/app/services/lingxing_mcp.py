@@ -126,7 +126,9 @@ async def verify(acct=None, *, caller="probe"):
 
 async def check_connection(acct=None):
     for account in [acct] if acct is not None else store_accounts.active():
-        if account.configured and time.time() - _state(account)["checked_at"] > 120:
+        state = _state(account)
+        retry_after = 300 if "429" in state.get("error", "") else 120
+        if account.configured and time.time() - state["checked_at"] > retry_after:
             try:
                 await verify(account)
             except LingXingMcpError:
@@ -149,6 +151,10 @@ def _binding(operation):
 
 
 def _unwrap(result, kind, *, dispatcher=False):
+    if isinstance(result, dict) and result.get("isError"):
+        content = result.get("content") or []
+        if any("429" in str(item.get("text", "")) for item in content if isinstance(item, dict)):
+            raise LingXingMcpError("领星 MCP 认证请求过于频繁，已暂停重试，请稍后再试")
     if not isinstance(result, dict) or result.get("isError"):
         raise LingXingMcpError("领星 MCP 工具返回错误或结果无效")
     value = result.get("structuredContent")
@@ -211,6 +217,10 @@ async def _seller_list(session, tools, args):
 async def call(operation, params, *, acct, kind):
     from app.services import lingxing_service as gw
 
+    state = _state(acct)
+    if "429" in state.get("error", "") and time.time() - state["checked_at"] < 300:
+        raise LingXingMcpError("领星 MCP 认证请求过于频繁，已暂停重试，请稍后再试")
+
     binding = _binding(operation)
     mapping = binding.get("arguments", {}) if binding else {}
     if (not isinstance(mapping, dict)
@@ -253,6 +263,10 @@ async def call(operation, params, *, acct, kind):
                 except (ValidationError, SchemaError) as exc:
                     raise LingXingMcpError("领星 MCP 工具参数与当前绑定不匹配") from exc
                 result = _unwrap(await session.call_tool(binding["tool"], arguments), kind)
+    except LingXingMcpError as exc:
+        if "过于频繁" in str(exc):
+            _mark(acct, "429 认证请求过于频繁")
+        raise
     except gw.LingXingError as exc:
         _mark(acct, str(exc))
         raise LingXingMcpError(str(exc)) from exc
