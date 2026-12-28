@@ -120,6 +120,15 @@ def _current_actor() -> tuple[Optional[str], str]:
     return None, "system"
 
 
+import os
+from functools import lru_cache
+
+
+@lru_cache(maxsize=8)
+def _ensure_audit(database):
+    init_db()
+
+
 def record(
     module: str,
     action: str,
@@ -132,6 +141,8 @@ def record(
 ) -> None:
     """记一条流水。**任何失败都只打日志，绝不上抛。**"""
     try:
+        if mysql_store.enabled():
+            _ensure_audit(os.environ["DB_NAME"])
         if actor_name is None:
             actor_id, actor_name = _current_actor()
 
